@@ -2,8 +2,8 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::{self, NonNull};
 use spin::Mutex;
 
-/// 16 MiB static BSS kernel heap (sufficient for 1280x800 double-buffered FB + apps + RAMFS).
-const HEAP_SIZE: usize = 16 * 1024 * 1024;
+/// 32 MiB static BSS kernel heap (supports up to 1080p/1440p double-buffered FB + apps + RAMFS).
+const HEAP_SIZE: usize = 32 * 1024 * 1024;
 
 #[repr(C, align(16))]
 struct HeapBacking([u8; HEAP_SIZE]);

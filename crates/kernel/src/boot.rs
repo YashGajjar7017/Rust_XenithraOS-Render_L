@@ -131,10 +131,33 @@ pub static MEMMAP_REQUEST: MemmapRequest = MemmapRequest {
 };
 
 pub fn hhdm_offset() -> u64 {
-    // SAFETY: Limine populates `HHDM_REQUEST.response` before `_start`.
+    // SAFETY: Limine populates `HHDM_REQUEST.response` before `_start`; volatile read prevents
+    // LLVM from constant-folding the initial null pointer.
     unsafe {
-        NonNull::new(HHDM_REQUEST.response as *mut HhdmResponse)
+        let resp_ptr = core::ptr::read_volatile(core::ptr::addr_of!(HHDM_REQUEST.response));
+        NonNull::new(resp_ptr as *mut HhdmResponse)
             .map(|r| r.as_ref().offset)
             .unwrap_or(0xffff_8000_0000_0000)
+    }
+}
+
+pub fn framebuffer_info() -> Option<&'static Framebuffer> {
+    // SAFETY: Volatile read prevents LLVM from constant-folding `FRAMEBUFFER_REQUEST.response`.
+    unsafe {
+        let resp_ptr = core::ptr::read_volatile(core::ptr::addr_of!(FRAMEBUFFER_REQUEST.response));
+        let resp = NonNull::new(resp_ptr as *mut FramebufferResponse)?.as_ref();
+        if resp.framebuffer_count == 0 || resp.framebuffers.is_null() {
+            return None;
+        }
+        let fb_ptr = core::ptr::read_volatile(resp.framebuffers);
+        NonNull::new(fb_ptr as *mut Framebuffer).map(|p| p.as_ref())
+    }
+}
+
+pub fn memmap_response() -> Option<&'static MemmapResponse> {
+    // SAFETY: Volatile read prevents LLVM from constant-folding `MEMMAP_REQUEST.response`.
+    unsafe {
+        let resp_ptr = core::ptr::read_volatile(core::ptr::addr_of!(MEMMAP_REQUEST.response));
+        NonNull::new(resp_ptr as *mut MemmapResponse).map(|p| p.as_ref())
     }
 }

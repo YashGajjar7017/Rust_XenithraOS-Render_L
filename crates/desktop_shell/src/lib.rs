@@ -3,6 +3,7 @@
 extern crate alloc;
 
 pub mod explorer;
+pub mod lock_screen;
 pub mod monitor;
 pub mod notepad;
 pub mod pkg_manager;

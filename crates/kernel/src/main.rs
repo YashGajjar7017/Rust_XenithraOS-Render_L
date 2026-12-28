@@ -14,22 +14,24 @@ mod serial;
 use alloc::boxed::Box;
 use core::arch::asm;
 use core::panic::PanicInfo;
-use core::ptr::NonNull;
 use core::sync::atomic::Ordering;
 
 use ai_policy::MockPolicyAgent;
+use compositor::boot_screen::EarlyBootScreen;
+use compositor::color::theme;
 use compositor::framebuffer::{DoubleBufferedFb, Rect};
 use compositor::manager::{PowerAction, WindowManager};
 use compositor::window::AppAction;
 use desktop_shell::explorer::FileExplorerApp;
+use desktop_shell::lock_screen::{LockOutcome, LockScreen};
 use desktop_shell::monitor::SystemMonitorApp;
 use desktop_shell::notepad::NotepadApp;
 use desktop_shell::pkg_manager::VulenRtApp;
 use desktop_shell::settings::SettingsApp;
 use desktop_shell::taskbar::TaskbarShell;
+use desktop_shell::vfs::ramfs;
 
 use crate::arch::idt::TICK_COUNT;
-use crate::boot::FRAMEBUFFER_REQUEST;
 use crate::serial::{outb, rdtsc};
 
 #[panic_handler]
@@ -57,10 +59,11 @@ extern "C" fn ai_policy_worker() -> ! {
     }
 }
 
-fn handle_power_action(action: PowerAction) {
+fn handle_power_action(action: PowerAction, lock: &mut LockScreen) {
     match action {
         PowerAction::Sleep => {
             serial_println!("[XenithraOS] Entering low-power Sleep (press key/mouse to wake)...");
+            lock.active = true;
             // SAFETY: Halt CPU until next external interrupt (PS/2 key or mouse).
             unsafe {
                 asm!("hlt");
@@ -98,7 +101,7 @@ fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc
             wm.spawn_window(Rect::new(160, 70, 620, 420), Box::new(FileExplorerApp::new()));
         }
         "monitor" => {
-            wm.spawn_window(Rect::new(420, 110, 460, 340), Box::new(SystemMonitorApp::new()));
+            wm.spawn_window(Rect::new(420, 110, 480, 350), Box::new(SystemMonitorApp::new()));
         }
         "notepad" => {
             wm.spawn_window(Rect::new(260, 130, 500, 360), Box::new(NotepadApp::new(file_path)));
@@ -113,24 +116,29 @@ fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc
     }
 }
 
+fn sync_installed_desktop_icons(wm: &mut WindowManager) {
+    if let Some(db) = ramfs().read().read_file("/System/packages.db") {
+        if db.contains("dotnet-runtime") {
+            wm.ensure_desktop_icon(".NET 9", "packages", theme::WEB3_VIOLET);
+        }
+        if db.contains("python-embedded") {
+            wm.ensure_desktop_icon("Python 3", "packages", theme::ACCENT);
+        }
+        if db.contains("nodejs-v8") {
+            wm.ensure_desktop_icon("Node JS", "packages", theme::WEB3_CYAN);
+        }
+        if db.contains("electron-web3") {
+            wm.ensure_desktop_icon("Electron", "packages", theme::WEB3_CYAN);
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     serial::SERIAL1.lock().init();
     serial_println!("[XenithraOS] Booting x86_64 kernel via Limine...");
 
-    arch::init();
-    mm::init();
-    sched::init();
-    sched::SCHEDULER.lock().spawn("ai_policy_worker", ai_policy_worker);
-
-    // SAFETY: Limine populates `FRAMEBUFFER_REQUEST.response` before `_start`.
-    let fb_info = unsafe {
-        let resp = NonNull::new(FRAMEBUFFER_REQUEST.response as *mut boot::FramebufferResponse)
-            .expect("Limine framebuffer response missing");
-        let fb_ptr = *resp.as_ref().framebuffers;
-        &*fb_ptr
-    };
-
+    let fb_info = boot::framebuffer_info().expect("Limine framebuffer response missing");
     let width = fb_info.width as usize;
     let height = fb_info.height as usize;
     serial_println!(
@@ -141,7 +149,31 @@ pub extern "C" fn _start() -> ! {
         fb_info.pitch
     );
 
+    // 1. Immediately paint Windows-style Blue Boot Screen before heavy init.
+    // SAFETY: `fb_info.address` is mapped by Limine for `height * pitch` bytes.
+    let boot_splash = unsafe {
+        EarlyBootScreen::new(
+            fb_info.address as *mut u32,
+            width,
+            height,
+            fb_info.pitch as usize,
+        )
+    };
+    boot_splash.draw_backdrop();
+    boot_splash.update_progress(15, "Loading GDT, TSS, IDT & Interrupts...");
+    arch::init();
+
+    boot_splash.update_progress(40, "Initializing Frame Allocator & 32 MiB Kernel Heap...");
+    mm::init();
+
+    boot_splash.update_progress(65, "Starting PS/2 Keyboard & Mouse I/O Drivers...");
     drivers::ps2::init(width as i32, height as i32);
+
+    boot_splash.update_progress(85, "Starting Scheduler & AI Policy Engine...");
+    sched::init();
+    sched::SCHEDULER.lock().spawn("ai_policy_worker", ai_policy_worker);
+
+    boot_splash.update_progress(100, "Starting Apple Prism Glass Compositor...");
 
     // SAFETY: Limine maps the linear framebuffer at `fb_info.address` with `height * pitch` bytes.
     let mut fb = unsafe {
@@ -155,27 +187,67 @@ pub extern "C" fn _start() -> ! {
 
     let mut wm = WindowManager::new(width as i32, height as i32);
     let mut shell = TaskbarShell::new();
+    let mut lock_screen = LockScreen::new();
 
-    // Launch initial desktop windows so the user immediately sees the Fluent/Prism desktop.
-    spawn_app_by_id(&mut wm, "explorer", None);
-    spawn_app_by_id(&mut wm, "monitor", None);
-
-    // Render first frame immediately before enabling interrupts so screen never stays black.
-    wm.render_if_needed(&mut fb, &mut shell, 0, rdtsc());
+    // Render Lock Screen immediately before enabling interrupts.
+    lock_screen.render(&mut fb, wm.wallpaper_slice());
 
     // SAFETY: All IDT handlers, GDT, and PS/2 drivers are initialized; enable interrupts.
     unsafe {
         asm!("sti");
     }
 
+    let mut desktop_seeded = false;
     let mut last_frame_tsc = rdtsc();
+
     loop {
+        if lock_screen.active {
+            let mut redraw_lock = false;
+            while let Some(ev) = drivers::ps2::pop_event() {
+                redraw_lock = true;
+                match lock_screen.handle_input(&ev, width as i32, height as i32) {
+                    LockOutcome::StayLocked => {}
+                    LockOutcome::UnlockUser(user) => {
+                        serial_println!("[XenithraOS] Signed in as {}", user);
+                        if !desktop_seeded {
+                            spawn_app_by_id(&mut wm, "explorer", None);
+                            spawn_app_by_id(&mut wm, "monitor", None);
+                            desktop_seeded = true;
+                        }
+                    }
+                    LockOutcome::UnlockGuest => {
+                        serial_println!("[XenithraOS] Signed in as Guest (Temporary)");
+                        if !desktop_seeded {
+                            spawn_app_by_id(&mut wm, "explorer", None);
+                            spawn_app_by_id(&mut wm, "monitor", None);
+                            desktop_seeded = true;
+                        }
+                    }
+                    LockOutcome::Power(p) => handle_power_action(p, &mut lock_screen),
+                }
+            }
+            if lock_screen.active && redraw_lock {
+                lock_screen.render(&mut fb, wm.wallpaper_slice());
+            } else if !lock_screen.active {
+                wm.render_if_needed(&mut fb, &mut shell, 0, rdtsc());
+            }
+            sched::yield_now();
+            unsafe {
+                asm!("hlt");
+            }
+            continue;
+        }
+
         while let Some(ev) = drivers::ps2::pop_event() {
             wm.handle_input(&ev, &mut shell);
         }
 
         if let Some(power) = wm.pending_power.take() {
-            handle_power_action(power);
+            handle_power_action(power, &mut lock_screen);
+            if lock_screen.active {
+                lock_screen.render(&mut fb, wm.wallpaper_slice());
+                continue;
+            }
         }
 
         let actions = core::mem::take(&mut wm.pending_actions);
@@ -186,6 +258,8 @@ pub extern "C" fn _start() -> ! {
                 _ => {}
             }
         }
+
+        sync_installed_desktop_icons(&mut wm);
 
         let ticks = TICK_COUNT.load(Ordering::Relaxed);
         wm.tick_apps(&mut shell, ticks / 1000);

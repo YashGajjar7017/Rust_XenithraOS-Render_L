@@ -1,9 +1,8 @@
-use core::ptr::NonNull;
 use spin::Mutex;
 
 use ai_policy::{TelemetryEventKind, TelemetrySample, TELEMETRY_RING};
 
-use crate::boot::{hhdm_offset, MEMMAP_REQUEST, MEMMAP_USABLE};
+use crate::boot::{hhdm_offset, MEMMAP_USABLE};
 use crate::serial::rdtsc;
 
 pub const PAGE_SIZE: usize = 4096;
@@ -106,13 +105,8 @@ pub static FRAME_ALLOCATOR: Mutex<BitmapFrameAllocator> =
 
 pub fn init() {
     let mut alloc = FRAME_ALLOCATOR.lock();
-    // SAFETY: Limine populates `MEMMAP_REQUEST.response` before `_start`.
-    let resp = unsafe {
-        let Some(r) = NonNull::new(MEMMAP_REQUEST.response as *mut crate::boot::MemmapResponse)
-        else {
-            return;
-        };
-        r.as_ref()
+    let Some(resp) = crate::boot::memmap_response() else {
+        return;
     };
 
     for i in 0..resp.entry_count as usize {

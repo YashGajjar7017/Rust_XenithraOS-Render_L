@@ -203,6 +203,28 @@ impl WindowManager {
         buf
     }
 
+    pub fn wallpaper_slice(&self) -> &[u32] {
+        &self.wallpaper
+    }
+
+    /// Dynamically adds a desktop icon (e.g. when a package is installed via VulenRT).
+    pub fn ensure_desktop_icon(&mut self, label: &'static str, app_id: &'static str, accent: Color) {
+        if self.desktop_icons.iter().any(|i| i.label == label) {
+            return;
+        }
+        let idx = self.desktop_icons.len() as i32;
+        let col = idx / 6;
+        let row = idx % 6;
+        self.desktop_icons.push(DesktopIcon {
+            label,
+            app_id,
+            rect: Rect::new(24 + col * 92, 42 + row * 90, 76, 76),
+            accent,
+            selected: false,
+        });
+        self.needs_redraw = true;
+    }
+
     pub fn spawn_window(&mut self, rect: Rect, app: Box<dyn WindowApp>) -> WindowId {
         let id = WindowId(self.next_id);
         self.next_id += 1;
