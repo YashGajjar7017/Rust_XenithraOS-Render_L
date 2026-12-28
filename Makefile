@@ -12,9 +12,12 @@ QEMU_COMMON := -M q35 -m 512M -smp 2 \
 	-device i8042 \
 	-no-reboot -no-shutdown
 
-.PHONY: all build iso run run-uefi run-vga clean limine
+.PHONY: all build iso vbox run run-uefi run-vga clean limine
 
 all: iso
+
+vbox: iso
+	python3 scripts/make_vbox.py
 
 build:
 	cargo build --release --package kernel

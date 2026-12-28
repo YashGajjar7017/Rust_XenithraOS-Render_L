@@ -94,10 +94,15 @@ pub mod theme {
     pub const TITLEBAR_FOCUSED: Color = Color::argb(215, 34, 38, 48);
     pub const TITLEBAR_UNFOCUSED: Color = Color::argb(190, 28, 30, 38);
 
-    pub const TASKBAR_GLASS: Color = Color::argb(200, 22, 25, 34);
-    pub const START_MENU_GLASS: Color = Color::argb(228, 28, 31, 42);
+    pub const TASKBAR_GLASS: Color = Color::argb(175, 18, 22, 34);
+    pub const PRISM_TOPBAR_GLASS: Color = Color::argb(185, 16, 20, 30);
+    pub const PRISM_DOCK_GLASS: Color = Color::argb(170, 26, 32, 48);
+    pub const PRISM_RIM: Color = Color::argb(110, 180, 220, 255);
+    pub const START_MENU_GLASS: Color = Color::argb(228, 24, 28, 42);
 
     pub const ACCENT: Color = Color::rgb(76, 158, 255);
+    pub const WEB3_CYAN: Color = Color::rgb(56, 224, 210);
+    pub const WEB3_VIOLET: Color = Color::rgb(154, 108, 255);
     pub const ACCENT_HOVER: Color = Color::rgb(104, 176, 255);
     pub const CLOSE_HOVER: Color = Color::rgb(218, 54, 51);
 

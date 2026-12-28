@@ -64,7 +64,7 @@ static LAST_LEFT_DOWN_TICK: AtomicU64 = AtomicU64::new(0);
 static INTELLIMOUSE_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn wait_write() {
-    for _ in 0..100_000 {
+    for _ in 0..4_096 {
         // SAFETY: Polling PS/2 controller status register 0x64.
         if unsafe { (inb(PS2_STATUS) & 0x02) == 0 } {
             return;
@@ -73,7 +73,7 @@ fn wait_write() {
 }
 
 fn wait_read() {
-    for _ in 0..100_000 {
+    for _ in 0..4_096 {
         // SAFETY: Polling PS/2 controller status register 0x64.
         if unsafe { (inb(PS2_STATUS) & 0x01) != 0 } {
             return;

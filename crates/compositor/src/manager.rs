@@ -8,9 +8,10 @@ use crate::framebuffer::{DoubleBufferedFb, Rect};
 use crate::input::{InputEvent, MouseButton, MouseEvent, MouseEventKind};
 use crate::window::{AppAction, Canvas, ManagedWindow, WindowApp, WindowId, WindowState};
 
-pub const TASKBAR_HEIGHT: i32 = 48;
+pub const TASKBAR_HEIGHT: i32 = 58;
+pub const TOPBAR_HEIGHT: i32 = 26;
 const RESIZE_BORDER: i32 = 6;
-const WINDOW_CORNER_RADIUS: i32 = 10;
+const WINDOW_CORNER_RADIUS: i32 = 12;
 
 /// Desktop shortcut icon on the wallpaper grid.
 #[derive(Debug, Clone)]
@@ -63,15 +64,23 @@ pub trait ShellOverlay: Send {
     fn tick(&mut self, uptime_secs: u64) -> bool;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerAction {
+    Sleep,
+    Restart,
+    Shutdown,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellAction {
     None,
     Consumed,
     LaunchApp(&'static str),
     FocusOrToggleWindow(WindowId),
+    Power(PowerAction),
 }
 
-/// Central Window Manager & Fluent Compositor.
+/// Central Window Manager & Fluent/Apple-Prism Compositor.
 pub struct WindowManager {
     wallpaper: Vec<u32>,
     screen_w: i32,
@@ -86,6 +95,7 @@ pub struct WindowManager {
     alt_tab_index: usize,
     needs_redraw: bool,
     pub pending_actions: Vec<AppAction>,
+    pub pending_power: Option<PowerAction>,
 }
 
 impl WindowManager {
@@ -93,30 +103,37 @@ impl WindowManager {
         let wallpaper = Self::generate_wallpaper(screen_w as usize, screen_h as usize);
         let desktop_icons = vec![
             DesktopIcon {
-                label: "File Explorer",
+                label: "Explorer",
                 app_id: "explorer",
-                rect: Rect::new(24, 24, 76, 76),
+                rect: Rect::new(24, 42, 76, 76),
                 accent: Color::rgb(250, 198, 72),
                 selected: false,
             },
             DesktopIcon {
                 label: "AI Monitor",
                 app_id: "monitor",
-                rect: Rect::new(24, 116, 76, 76),
-                accent: Color::rgb(76, 175, 255),
+                rect: Rect::new(24, 132, 76, 76),
+                accent: theme::WEB3_CYAN,
                 selected: false,
             },
             DesktopIcon {
                 label: "Notepad",
                 app_id: "notepad",
-                rect: Rect::new(24, 208, 76, 76),
+                rect: Rect::new(24, 222, 76, 76),
                 accent: Color::rgb(138, 180, 248),
+                selected: false,
+            },
+            DesktopIcon {
+                label: "VulenRT",
+                app_id: "packages",
+                rect: Rect::new(24, 312, 76, 76),
+                accent: theme::WEB3_VIOLET,
                 selected: false,
             },
             DesktopIcon {
                 label: "Settings",
                 app_id: "settings",
-                rect: Rect::new(24, 300, 76, 76),
+                rect: Rect::new(24, 402, 76, 76),
                 accent: Color::rgb(110, 212, 178),
                 selected: false,
             },
@@ -136,6 +153,7 @@ impl WindowManager {
             alt_tab_index: 0,
             needs_redraw: true,
             pending_actions: Vec::new(),
+            pending_power: None,
         }
     }
 
@@ -282,6 +300,11 @@ impl WindowManager {
             }
             ShellAction::FocusOrToggleWindow(id) => {
                 self.focus_or_toggle(id);
+                return;
+            }
+            ShellAction::Power(p) => {
+                self.pending_power = Some(p);
+                self.needs_redraw = true;
                 return;
             }
             ShellAction::None => {}

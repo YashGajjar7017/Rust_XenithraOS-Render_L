@@ -15,16 +15,20 @@ const PROFILES: [AiModelProfile; 4] = [
     AiModelProfile::Local8B,
 ];
 
-/// Settings & Local AI Engine Manager.
-/// Allows selecting a 4B-8B quantized model profile, triggering staged download/activation,
-/// and enabling Exclusive AI Compute mode in the kernel scheduler.
+/// Settings, Local AI Engine & Cloud Update Manager.
 pub struct SettingsApp {
     tick_accum: u32,
+    cloud_status: &'static str,
+    cloud_update_available: bool,
 }
 
 impl SettingsApp {
     pub const fn new() -> Self {
-        Self { tick_accum: 0 }
+        Self {
+            tick_accum: 0,
+            cloud_status: "Cloud API: Up to date (v0.1.0-prism)",
+            cloud_update_available: false,
+        }
     }
 }
 
@@ -150,6 +154,18 @@ impl WindowApp for SettingsApp {
             );
             canvas.draw_text(16, btn_y + 44, &info, theme::TEXT_SECONDARY, 1);
         }
+
+        // Cloud Update Engine Section
+        let upd_y = 330;
+        canvas.fill_rounded_rect(14, upd_y, w - 28, 40, 6, Color::rgb(34, 38, 48));
+        canvas.draw_text(22, upd_y + 15, self.cloud_status, theme::WEB3_CYAN, 1);
+        let upd_btn_lbl = if self.cloud_update_available {
+            "Apply v0.2.0"
+        } else {
+            "Check Cloud"
+        };
+        canvas.fill_rounded_rect(w - 134, upd_y + 6, 112, 28, 5, theme::WEB3_VIOLET);
+        canvas.draw_text(w - 122, upd_y + 16, upd_btn_lbl, theme::TEXT_PRIMARY, 1);
     }
 
     fn handle_event(&mut self, event: &InputEvent) -> AppAction {
@@ -190,6 +206,22 @@ impl WindowApp for SettingsApp {
                 cfg.download_state = ModelDownloadState::Active;
             } else {
                 cfg.download_state = ModelDownloadState::Downloading { progress_pct: 4 };
+            }
+            return AppAction::Redraw;
+        }
+
+        // Cloud Update Engine button
+        if Rect::new(350, 330, 220, 40).contains(m.x, m.y) {
+            if !self.cloud_update_available {
+                self.cloud_update_available = true;
+                self.cloud_status = "Cloud API: v0.2.0-prism ready [Staged]";
+            } else {
+                self.cloud_update_available = false;
+                self.cloud_status = "Cloud API: Updated to v0.2.0-prism!";
+                let _ = ramfs().write().write_file(
+                    "/System/version.txt",
+                    "XenithraOS 0.2.0-prism (Cloud API Synced)\n",
+                );
             }
             return AppAction::Redraw;
         }

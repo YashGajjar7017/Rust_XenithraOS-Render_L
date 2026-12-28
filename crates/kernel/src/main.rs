@@ -19,17 +19,18 @@ use core::sync::atomic::Ordering;
 
 use ai_policy::MockPolicyAgent;
 use compositor::framebuffer::{DoubleBufferedFb, Rect};
-use compositor::manager::WindowManager;
+use compositor::manager::{PowerAction, WindowManager};
 use compositor::window::AppAction;
 use desktop_shell::explorer::FileExplorerApp;
 use desktop_shell::monitor::SystemMonitorApp;
 use desktop_shell::notepad::NotepadApp;
+use desktop_shell::pkg_manager::VulenRtApp;
 use desktop_shell::settings::SettingsApp;
 use desktop_shell::taskbar::TaskbarShell;
 
 use crate::arch::idt::TICK_COUNT;
 use crate::boot::FRAMEBUFFER_REQUEST;
-use crate::serial::rdtsc;
+use crate::serial::{outb, rdtsc};
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
@@ -50,10 +51,44 @@ extern "C" fn ai_policy_worker() -> ! {
         let t0 = rdtsc();
         let _hints = agent.tick(128, || {
             let dt_cycles = rdtsc().saturating_sub(t0);
-            // Approximate cycles -> us (assuming ~2 GHz virtualized TSC)
             (dt_cycles / 2000) as u32
         });
-        sched::SCHEDULER.lock().yield_now();
+        sched::yield_now();
+    }
+}
+
+fn handle_power_action(action: PowerAction) {
+    match action {
+        PowerAction::Sleep => {
+            serial_println!("[XenithraOS] Entering low-power Sleep (press key/mouse to wake)...");
+            // SAFETY: Halt CPU until next external interrupt (PS/2 key or mouse).
+            unsafe {
+                asm!("hlt");
+            }
+        }
+        PowerAction::Restart => {
+            serial_println!("[XenithraOS] Restarting system via i8042 reset...");
+            // SAFETY: Standard x86 PS/2 controller CPU reset command 0xFE.
+            unsafe {
+                asm!("cli");
+                outb(0x64, 0xFE);
+                loop {
+                    asm!("hlt");
+                }
+            }
+        }
+        PowerAction::Shutdown => {
+            serial_println!("[XenithraOS] Shutting down via ACPI S5...");
+            // SAFETY: QEMU/Bochs (0x604) and VirtualBox PIIX4 (0x4004) ACPI power-off ports.
+            unsafe {
+                asm!("cli");
+                asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
+                asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
+                loop {
+                    asm!("hlt");
+                }
+            }
+        }
     }
 }
 
@@ -69,7 +104,10 @@ fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc
             wm.spawn_window(Rect::new(260, 130, 500, 360), Box::new(NotepadApp::new(file_path)));
         }
         "settings" => {
-            wm.spawn_window(Rect::new(220, 95, 560, 380), Box::new(SettingsApp::new()));
+            wm.spawn_window(Rect::new(220, 95, 580, 420), Box::new(SettingsApp::new()));
+        }
+        "packages" => {
+            wm.spawn_window(Rect::new(200, 85, 560, 360), Box::new(VulenRtApp::new()));
         }
         _ => {}
     }
@@ -118,9 +156,12 @@ pub extern "C" fn _start() -> ! {
     let mut wm = WindowManager::new(width as i32, height as i32);
     let mut shell = TaskbarShell::new();
 
-    // Launch initial desktop windows so the user immediately sees the Fluent desktop.
+    // Launch initial desktop windows so the user immediately sees the Fluent/Prism desktop.
     spawn_app_by_id(&mut wm, "explorer", None);
     spawn_app_by_id(&mut wm, "monitor", None);
+
+    // Render first frame immediately before enabling interrupts so screen never stays black.
+    wm.render_if_needed(&mut fb, &mut shell, 0, rdtsc());
 
     // SAFETY: All IDT handlers, GDT, and PS/2 drivers are initialized; enable interrupts.
     unsafe {
@@ -131,6 +172,10 @@ pub extern "C" fn _start() -> ! {
     loop {
         while let Some(ev) = drivers::ps2::pop_event() {
             wm.handle_input(&ev, &mut shell);
+        }
+
+        if let Some(power) = wm.pending_power.take() {
+            handle_power_action(power);
         }
 
         let actions = core::mem::take(&mut wm.pending_actions);
@@ -150,8 +195,8 @@ pub extern "C" fn _start() -> ! {
         wm.render_if_needed(&mut fb, &mut shell, frame_us, now_tsc);
         last_frame_tsc = now_tsc;
 
-        sched::SCHEDULER.lock().yield_now();
-        // SAFETY: Yield CPU until next timer/input IRQ to keep QEMU host CPU usage low.
+        sched::yield_now();
+        // SAFETY: Yield CPU until next timer/input IRQ to keep VM host CPU usage low.
         unsafe {
             asm!("hlt");
         }

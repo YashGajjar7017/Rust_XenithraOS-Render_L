@@ -178,46 +178,30 @@ impl DoubleBufferedFb {
         self.fill_rect(Rect::new(r.right() - 1, r.y, 1, r.h), color);
     }
 
-    /// Draws a rounded rectangle using pure integer distance checks.
+    /// Draws a rounded rectangle using pure integer distance checks (fast interior fill).
     pub fn fill_rounded_rect(&mut self, r: Rect, radius: i32, color: Color) {
-        if radius <= 0 {
+        if radius <= 0 || r.w <= 0 || r.h <= 0 {
             self.fill_rect(r, color);
             return;
         }
         let rad = radius.min(r.w / 2).min(r.h / 2);
         let r2 = rad * rad;
 
-        for dy in 0..r.h {
-            let py = r.y + dy;
-            if py < 0 || py >= self.height as i32 {
-                continue;
-            }
-            for dx in 0..r.w {
-                let px = r.x + dx;
-                if px < 0 || px >= self.width as i32 {
-                    continue;
-                }
-                let in_corner = if dx < rad && dy < rad {
-                    let cx = rad - dx - 1;
-                    let cy = rad - dy - 1;
-                    cx * cx + cy * cy <= r2
-                } else if dx >= r.w - rad && dy < rad {
-                    let cx = dx - (r.w - rad);
-                    let cy = rad - dy - 1;
-                    cx * cx + cy * cy <= r2
-                } else if dx < rad && dy >= r.h - rad {
-                    let cx = rad - dx - 1;
-                    let cy = dy - (r.h - rad);
-                    cx * cx + cy * cy <= r2
-                } else if dx >= r.w - rad && dy >= r.h - rad {
-                    let cx = dx - (r.w - rad);
-                    let cy = dy - (r.h - rad);
-                    cx * cx + cy * cy <= r2
-                } else {
-                    true
-                };
-                if in_corner {
-                    self.put_pixel(px, py, color);
+        // Fast center and side strips
+        self.fill_rect(Rect::new(r.x + rad, r.y, r.w - 2 * rad, r.h), color);
+        self.fill_rect(Rect::new(r.x, r.y + rad, rad, r.h - 2 * rad), color);
+        self.fill_rect(Rect::new(r.right() - rad, r.y + rad, rad, r.h - 2 * rad), color);
+
+        // 4 corner quadrants only
+        for dy in 0..rad {
+            for dx in 0..rad {
+                let cx = rad - dx - 1;
+                let cy = rad - dy - 1;
+                if cx * cx + cy * cy <= r2 {
+                    self.put_pixel(r.x + dx, r.y + dy, color);
+                    self.put_pixel(r.right() - 1 - dx, r.y + dy, color);
+                    self.put_pixel(r.x + dx, r.bottom() - 1 - dy, color);
+                    self.put_pixel(r.right() - 1 - dx, r.bottom() - 1 - dy, color);
                 }
             }
         }
@@ -225,8 +209,8 @@ impl DoubleBufferedFb {
 
     /// Soft drop shadow approximation using concentric translucent rounded rects.
     pub fn draw_soft_shadow(&mut self, r: Rect, radius: i32) {
-        for spread in (1..=6).rev() {
-            let alpha = (7 - spread) as u8 * 12;
+        for spread in (1..=3).rev() {
+            let alpha = (4 - spread) as u8 * 18;
             let sr = Rect::new(
                 r.x - spread + 2,
                 r.y - spread + 4,

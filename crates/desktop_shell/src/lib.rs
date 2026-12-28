@@ -5,6 +5,7 @@ extern crate alloc;
 pub mod explorer;
 pub mod monitor;
 pub mod notepad;
+pub mod pkg_manager;
 pub mod settings;
 pub mod taskbar;
 pub mod vfs;

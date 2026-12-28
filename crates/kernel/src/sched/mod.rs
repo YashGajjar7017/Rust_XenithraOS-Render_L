@@ -108,11 +108,11 @@ impl Scheduler {
         id
     }
 
-    /// Cooperative yield that respects `ai_policy::ACTIVE_HINTS` for compositor priority boost
-    /// and emits `RunQueueDepth` telemetry.
-    pub fn yield_now(&mut self) {
+    /// Prepares a cooperative context switch and returns `(old_rsp_ptr, new_rsp)`
+    /// so `SCHEDULER` lock can be dropped BEFORE calling `context_switch`.
+    pub fn prepare_switch(&mut self) -> Option<(*mut u64, u64)> {
         if self.threads.len() <= 1 {
-            return;
+            return None;
         }
         let ready_count = self
             .threads
@@ -131,15 +131,13 @@ impl Scheduler {
         let prev = self.current;
         let next = (prev + 1) % self.threads.len();
         if next == prev || self.threads[next].state == ThreadState::Blocked {
-            return;
+            return None;
         }
-        // When exclusive_ai_mode is active, keep AI worker prioritized without preempting it unnecessarily;
-        // otherwise honor compositor priority boost.
         if hints.exclusive_ai_mode && self.threads[prev].name == "ai_policy_worker" && ready_count == 0 {
-            return;
+            return None;
         }
         if self.threads[prev].is_compositor && !hints.exclusive_ai_mode && hints.compositor_priority_boost >= 3 && ready_count == 0 {
-            return;
+            return None;
         }
 
         self.threads[prev].state = ThreadState::Ready;
@@ -148,10 +146,7 @@ impl Scheduler {
 
         let old_rsp_ptr = &mut self.threads[prev].rsp as *mut u64;
         let new_rsp = self.threads[next].rsp;
-        // SAFETY: Both `old_rsp_ptr` and `new_rsp` point to valid kernel thread stacks.
-        unsafe {
-            context_switch(old_rsp_ptr, new_rsp);
-        }
+        Some((old_rsp_ptr, new_rsp))
     }
 }
 
@@ -159,4 +154,15 @@ pub static SCHEDULER: Mutex<Scheduler> = Mutex::new(Scheduler::new());
 
 pub fn init() {
     SCHEDULER.lock().init_boot_thread();
+}
+
+/// Yields the current thread without holding `SCHEDULER` across `context_switch`.
+pub fn yield_now() {
+    let switch_info = SCHEDULER.lock().prepare_switch();
+    if let Some((old_rsp_ptr, new_rsp)) = switch_info {
+        // SAFETY: `SCHEDULER` lock is released; both `old_rsp_ptr` and `new_rsp` are valid stacks.
+        unsafe {
+            context_switch(old_rsp_ptr, new_rsp);
+        }
+    }
 }
