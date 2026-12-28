@@ -133,8 +133,12 @@ impl Scheduler {
         if next == prev || self.threads[next].state == ThreadState::Blocked {
             return;
         }
-        // If compositor boost >= 2 and current is compositor, prefer keeping compositor responsive.
-        if self.threads[prev].is_compositor && hints.compositor_priority_boost >= 3 && ready_count == 0 {
+        // When exclusive_ai_mode is active, keep AI worker prioritized without preempting it unnecessarily;
+        // otherwise honor compositor priority boost.
+        if hints.exclusive_ai_mode && self.threads[prev].name == "ai_policy_worker" && ready_count == 0 {
+            return;
+        }
+        if self.threads[prev].is_compositor && !hints.exclusive_ai_mode && hints.compositor_priority_boost >= 3 && ready_count == 0 {
             return;
         }
 

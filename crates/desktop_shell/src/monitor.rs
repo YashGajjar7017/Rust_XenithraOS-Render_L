@@ -1,6 +1,6 @@
 use alloc::format;
 
-use ai_policy::{ACTIVE_HINTS, TELEMETRY_RING};
+use ai_policy::{ACTIVE_HINTS, AI_ENGINE_CONFIG, TELEMETRY_RING};
 use compositor::color::{theme, Color};
 use compositor::framebuffer::Rect;
 use compositor::input::{InputEvent, MouseButton, MouseEventKind};
@@ -50,15 +50,20 @@ impl WindowApp for SystemMonitorApp {
         canvas.fill_rect(0, 0, w, h, theme::WINDOW_BG);
 
         let hints = *ACTIVE_HINTS.read();
+        let cfg = *AI_ENGINE_CONFIG.read();
 
         // Header badge
         canvas.fill_rounded_rect(12, 10, w - 24, 34, 6, theme::WINDOW_SURFACE);
-        let mode_str = if hints.fallback_active {
-            "Policy Mode: DETERMINISTIC FALLBACK"
+        let mode_str = if hints.exclusive_ai_mode {
+            "Mode: EXCLUSIVE DEDICATED AI COMPUTE"
+        } else if hints.fallback_active {
+            "Mode: DETERMINISTIC FALLBACK"
         } else {
-            "Policy Mode: AI-ASSISTED ADVISORY"
+            "Mode: AI-ASSISTED ADVISORY"
         };
-        let mode_col = if hints.fallback_active {
+        let mode_col = if hints.exclusive_ai_mode {
+            Color::rgb(110, 212, 178)
+        } else if hints.fallback_active {
             Color::rgb(240, 173, 78)
         } else {
             Color::rgb(72, 199, 142)
@@ -79,6 +84,7 @@ impl WindowApp for SystemMonitorApp {
 
         // Bounded AI Hints Readout
         let rows = [
+            format!("Model: {} ({} tok/s)", cfg.selected_profile.name(), cfg.tokens_per_sec),
             format!("Epoch: {}  |  Inference: {} us", hints.policy_epoch, hints.last_inference_us),
             format!("Page-Cache Eviction Weight: {}", hints.page_cache_eviction_weight),
             format!("Slab Watermarks: {}% .. {}%", hints.slab_low_watermark_pct, hints.slab_high_watermark_pct),

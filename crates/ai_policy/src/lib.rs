@@ -141,6 +141,8 @@ pub struct PolicyHints {
     pub scheduler_affinity_bias: u8,
     /// Compositor priority boost level [0..=3], baseline 1.
     pub compositor_priority_boost: u8,
+    /// When true, the kernel scheduler dedicates maximum CPU slices to the local AI worker.
+    pub exclusive_ai_mode: bool,
     /// True when deterministic fallback is active (no model or budget exceeded).
     pub fallback_active: bool,
     /// Last policy evaluation duration in microseconds.
@@ -158,6 +160,7 @@ impl PolicyHints {
             scheduler_slice_bias_ms: 0,
             scheduler_affinity_bias: 50,
             compositor_priority_boost: 1,
+            exclusive_ai_mode: false,
             fallback_active: true,
             last_inference_us: 0,
             policy_epoch: 0,
@@ -254,6 +257,75 @@ impl TelemetrySummary {
         }
     }
 }
+
+/// Supported local quantized AI model profiles configurable from Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiModelProfile {
+    BuiltinTiny,
+    Local4B,
+    Local7B,
+    Local8B,
+}
+
+impl AiModelProfile {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BuiltinTiny => "Xenithra-Policy-Tiny (Built-in)",
+            Self::Local4B => "Llama-3.2-4B-Q4_K_M",
+            Self::Local7B => "Qwen-2.5-7B-Q4_K_M",
+            Self::Local8B => "Llama-3.1-8B-Q4_K_M",
+        }
+    }
+
+    pub const fn size_label(self) -> &'static str {
+        match self {
+            Self::BuiltinTiny => "64 KB (RAM)",
+            Self::Local4B => "2.4 GB (Q4_K_M)",
+            Self::Local7B => "4.7 GB (Q4_K_M)",
+            Self::Local8B => "4.9 GB (Q4_K_M)",
+        }
+    }
+
+    pub const fn estimated_tps(self) -> u32 {
+        match self {
+            Self::BuiltinTiny => 1200,
+            Self::Local4B => 42,
+            Self::Local7B => 26,
+            Self::Local8B => 22,
+        }
+    }
+}
+
+/// Lifecycle state for downloading & activating a local 4B-8B model from Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelDownloadState {
+    NotDownloaded,
+    Downloading { progress_pct: u8 },
+    Verifying,
+    Active,
+}
+
+/// Global configuration for the local AI compute engine, controlled via Settings.
+#[derive(Debug, Clone, Copy)]
+pub struct AiEngineConfig {
+    pub selected_profile: AiModelProfile,
+    pub download_state: ModelDownloadState,
+    pub exclusive_ai_mode: bool,
+    pub tokens_per_sec: u32,
+}
+
+impl AiEngineConfig {
+    pub const fn new() -> Self {
+        Self {
+            selected_profile: AiModelProfile::BuiltinTiny,
+            download_state: ModelDownloadState::Active,
+            exclusive_ai_mode: false,
+            tokens_per_sec: 1200,
+        }
+    }
+}
+
+pub static AI_ENGINE_CONFIG: RwLock<AiEngineConfig> = RwLock::new(AiEngineConfig::new());
 
 /// Global telemetry ring buffer (4096 entries) shared between kernel/compositor and policy worker.
 pub static TELEMETRY_RING: TelemetryRingBuffer<4096> = TelemetryRingBuffer::new();
@@ -398,6 +470,9 @@ impl MockPolicyAgent {
     fn evaluate_integer_policy(&self) -> PolicyHints {
         let mut hints = PolicyHints::deterministic_fallback();
         hints.fallback_active = false;
+        let cfg = *AI_ENGINE_CONFIG.read();
+        hints.exclusive_ai_mode = cfg.exclusive_ai_mode
+            && matches!(cfg.download_state, ModelDownloadState::Active);
 
         // If p99 frame time > 16.6ms (60Hz budget), boost compositor priority and shorten slice bias.
         if self.summary.p99_frame_time_us > 16_667 {

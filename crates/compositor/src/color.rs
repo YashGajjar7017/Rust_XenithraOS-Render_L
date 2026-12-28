@@ -79,15 +79,17 @@ impl Color {
 pub mod theme {
     use super::Color;
 
-    pub const WALLPAPER_TOP: Color = Color::rgb(14, 24, 48);
-    pub const WALLPAPER_BOTTOM: Color = Color::rgb(8, 12, 24);
-    pub const WALLPAPER_GLOW_A: Color = Color::argb(140, 36, 114, 200);
-    pub const WALLPAPER_GLOW_B: Color = Color::argb(110, 96, 62, 180);
+    pub const WALLPAPER_TOP: Color = Color::rgb(10, 18, 42);
+    pub const WALLPAPER_BOTTOM: Color = Color::rgb(6, 9, 20);
+    pub const WALLPAPER_GLOW_A: Color = Color::argb(165, 38, 128, 235);
+    pub const WALLPAPER_GLOW_B: Color = Color::argb(135, 118, 68, 210);
+    pub const WALLPAPER_GLOW_C: Color = Color::argb(95, 24, 180, 195);
 
-    pub const WINDOW_BG: Color = Color::rgb(32, 34, 40);
-    pub const WINDOW_SURFACE: Color = Color::rgb(42, 45, 54);
-    pub const WINDOW_BORDER_FOCUSED: Color = Color::argb(200, 96, 165, 250);
+    pub const WINDOW_BG: Color = Color::rgb(28, 31, 38);
+    pub const WINDOW_SURFACE: Color = Color::rgb(38, 42, 52);
+    pub const WINDOW_BORDER_FOCUSED: Color = Color::argb(215, 108, 178, 255);
     pub const WINDOW_BORDER_UNFOCUSED: Color = Color::argb(120, 75, 82, 98);
+    pub const SPECULAR_RIM: Color = Color::argb(45, 255, 255, 255);
 
     pub const TITLEBAR_FOCUSED: Color = Color::argb(215, 34, 38, 48);
     pub const TITLEBAR_UNFOCUSED: Color = Color::argb(190, 28, 30, 38);

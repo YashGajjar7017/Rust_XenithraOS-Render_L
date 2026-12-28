@@ -5,7 +5,7 @@ use core::ptr;
 use ai_policy::{TelemetryEventKind, TelemetrySample, TELEMETRY_RING};
 
 use crate::color::Color;
-use crate::font::{glyph, FONT_H, FONT_W};
+use crate::font::{glyph, FONT_W};
 
 /// Axis-aligned integer rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

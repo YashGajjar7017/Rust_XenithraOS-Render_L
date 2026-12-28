@@ -14,7 +14,7 @@ struct AppCatalogEntry {
     accent: Color,
 }
 
-const CATALOG: [AppCatalogEntry; 3] = [
+const CATALOG: [AppCatalogEntry; 4] = [
     AppCatalogEntry {
         id: "explorer",
         name: "File Explorer",
@@ -29,6 +29,11 @@ const CATALOG: [AppCatalogEntry; 3] = [
         id: "notepad",
         name: "Notepad",
         accent: Color::rgb(138, 180, 248),
+    },
+    AppCatalogEntry {
+        id: "settings",
+        name: "Settings",
+        accent: Color::rgb(110, 212, 178),
     },
 ];
 

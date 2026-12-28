@@ -113,6 +113,13 @@ impl WindowManager {
                 accent: Color::rgb(138, 180, 248),
                 selected: false,
             },
+            DesktopIcon {
+                label: "Settings",
+                app_id: "settings",
+                rect: Rect::new(24, 300, 76, 76),
+                accent: Color::rgb(110, 212, 178),
+                selected: false,
+            },
         ];
 
         Self {
@@ -136,10 +143,12 @@ impl WindowManager {
     /// using pure integer arithmetic (called once at boot).
     fn generate_wallpaper(w: usize, h: usize) -> Vec<u32> {
         let mut buf = vec![0u32; w * h];
-        let cx1 = (w as i32 * 55) / 100;
-        let cy1 = (h as i32 * 45) / 100;
-        let cx2 = (w as i32 * 42) / 100;
+        let cx1 = (w as i32 * 56) / 100;
+        let cy1 = (h as i32 * 44) / 100;
+        let cx2 = (w as i32 * 40) / 100;
         let cy2 = (h as i32 * 58) / 100;
+        let cx3 = (w as i32 * 66) / 100;
+        let cy3 = (h as i32 * 64) / 100;
 
         for y in 0..h {
             let t_y = ((y * 255) / h.max(1)) as u8;
@@ -149,17 +158,25 @@ impl WindowManager {
                 let dy1 = (y as i32 - cy1).abs();
                 let dist1 = (dx1 + dy1) / 3;
                 let mut px = base.0;
-                if dist1 < 220 {
-                    let glow_a = ((220 - dist1) * 140) / 220;
+                if dist1 < 250 {
+                    let glow_a = ((250 - dist1) * 165) / 250;
                     px = theme::WALLPAPER_GLOW_A.with_alpha(glow_a as u8).blend_over(px);
                 }
 
                 let dx2 = (x as i32 - cx2).abs();
                 let dy2 = (y as i32 - cy2).abs();
                 let dist2 = (dx2 + dy2) / 3;
-                if dist2 < 180 {
-                    let glow_b = ((180 - dist2) * 110) / 180;
+                if dist2 < 210 {
+                    let glow_b = ((210 - dist2) * 135) / 210;
                     px = theme::WALLPAPER_GLOW_B.with_alpha(glow_b as u8).blend_over(px);
+                }
+
+                let dx3 = (x as i32 - cx3).abs();
+                let dy3 = (y as i32 - cy3).abs();
+                let dist3 = (dx3 + dy3) / 3;
+                if dist3 < 170 {
+                    let glow_c = ((170 - dist3) * 95) / 170;
+                    px = theme::WALLPAPER_GLOW_C.with_alpha(glow_c as u8).blend_over(px);
                 }
 
                 buf[y * w + x] = px;
@@ -275,8 +292,9 @@ impl WindowManager {
             InputEvent::Key(_) => {
                 if let Some(top) = self.windows.last_mut() {
                     if top.state != WindowState::Minimized {
+                        let top_id = top.id;
                         let act = top.app.handle_event(ev);
-                        self.process_app_action(top.id, act);
+                        self.process_app_action(top_id, act);
                     }
                 }
             }
@@ -520,15 +538,28 @@ impl WindowManager {
             Rect::new(0, 0, self.screen_w, self.screen_h),
         );
 
-        // 2. Render desktop icons.
+        // 2. Render desktop icons with hover & selection highlights.
         for icon in &self.desktop_icons {
+            let hovered = icon.rect.contains(self.cursor_x, self.cursor_y);
             if icon.selected {
-                fb.fill_rounded_rect(icon.rect, 8, Color::argb(90, 255, 255, 255));
-                fb.draw_rect_outline(icon.rect, Color::argb(160, 130, 190, 255));
+                fb.fill_rounded_rect(icon.rect, 8, Color::argb(95, 255, 255, 255));
+                fb.draw_rect_outline(icon.rect, Color::argb(180, 130, 190, 255));
+            } else if hovered {
+                fb.fill_rounded_rect(icon.rect, 8, Color::argb(45, 255, 255, 255));
             }
-            // App badge icon
+            // Layered app badge icon
             let badge = Rect::new(icon.rect.x + 20, icon.rect.y + 10, 36, 36);
             fb.fill_rounded_rect(badge, 8, icon.accent);
+            fb.fill_rounded_rect(
+                Rect::new(badge.x + 6, badge.y + 8, 24, 5),
+                2,
+                Color::argb(160, 255, 255, 255),
+            );
+            fb.fill_rounded_rect(
+                Rect::new(badge.x + 6, badge.y + 17, 16, 4),
+                2,
+                Color::argb(110, 255, 255, 255),
+            );
             fb.draw_text(icon.rect.x + 2, icon.rect.y + 54, icon.label, theme::TEXT_PRIMARY, 1);
         }
 
@@ -556,13 +587,28 @@ impl WindowManager {
                 1,
             );
 
-            // Window caption buttons (_, [], X)
+            // Window caption buttons (_, [], X) with hover feedback
             let min_r = w.min_btn_rect();
             let max_r = w.max_btn_rect();
             let cls_r = w.close_btn_rect();
-            fb.fill_rounded_rect(min_r, 4, Color::argb(40, 255, 255, 255));
-            fb.fill_rounded_rect(max_r, 4, Color::argb(40, 255, 255, 255));
-            fb.fill_rounded_rect(cls_r, 4, theme::CLOSE_HOVER.with_alpha(170));
+            let min_bg = if min_r.contains(self.cursor_x, self.cursor_y) {
+                Color::argb(85, 255, 255, 255)
+            } else {
+                Color::argb(35, 255, 255, 255)
+            };
+            let max_bg = if max_r.contains(self.cursor_x, self.cursor_y) {
+                Color::argb(85, 255, 255, 255)
+            } else {
+                Color::argb(35, 255, 255, 255)
+            };
+            let cls_bg = if cls_r.contains(self.cursor_x, self.cursor_y) {
+                theme::CLOSE_HOVER
+            } else {
+                theme::CLOSE_HOVER.with_alpha(165)
+            };
+            fb.fill_rounded_rect(min_r, 5, min_bg);
+            fb.fill_rounded_rect(max_r, 5, max_bg);
+            fb.fill_rounded_rect(cls_r, 5, cls_bg);
             fb.draw_text(min_r.x + 11, min_r.y + 9, "-", theme::TEXT_PRIMARY, 1);
             fb.draw_text(max_r.x + 11, max_r.y + 9, "+", theme::TEXT_PRIMARY, 1);
             fb.draw_text(cls_r.x + 11, cls_r.y + 9, "X", theme::TEXT_PRIMARY, 1);
@@ -573,6 +619,10 @@ impl WindowManager {
                 theme::WINDOW_BORDER_UNFOCUSED
             };
             fb.draw_rect_outline(w.rect, border);
+            fb.draw_rect_outline(
+                Rect::new(w.rect.x + 1, w.rect.y + 1, w.rect.w - 2, w.rect.h - 2),
+                theme::SPECULAR_RIM,
+            );
 
             let client = w.client_rect();
             let mut canvas = Canvas::new(fb, client);

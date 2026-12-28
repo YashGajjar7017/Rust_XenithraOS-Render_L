@@ -24,6 +24,7 @@ use compositor::window::AppAction;
 use desktop_shell::explorer::FileExplorerApp;
 use desktop_shell::monitor::SystemMonitorApp;
 use desktop_shell::notepad::NotepadApp;
+use desktop_shell::settings::SettingsApp;
 use desktop_shell::taskbar::TaskbarShell;
 
 use crate::arch::idt::TICK_COUNT;
@@ -66,6 +67,9 @@ fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc
         }
         "notepad" => {
             wm.spawn_window(Rect::new(260, 130, 500, 360), Box::new(NotepadApp::new(file_path)));
+        }
+        "settings" => {
+            wm.spawn_window(Rect::new(220, 95, 560, 380), Box::new(SettingsApp::new()));
         }
         _ => {}
     }
