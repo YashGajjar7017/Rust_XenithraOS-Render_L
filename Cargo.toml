@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ai_policy",
+    "crates/compositor",
+    "crates/desktop_shell",
+    "crates/kernel",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["XenithraOS Contributors"]
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+spin = "0.9.8"
+bitflags = "2.6.0"
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = "thin"

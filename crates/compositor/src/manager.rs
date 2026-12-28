@@ -1,0 +1,640 @@
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use crate::color::{theme, Color};
+use crate::framebuffer::{DoubleBufferedFb, Rect};
+use crate::input::{InputEvent, MouseButton, MouseEvent, MouseEventKind};
+use crate::window::{AppAction, Canvas, ManagedWindow, WindowApp, WindowId, WindowState};
+
+pub const TASKBAR_HEIGHT: i32 = 48;
+const RESIZE_BORDER: i32 = 6;
+const WINDOW_CORNER_RADIUS: i32 = 10;
+
+/// Desktop shortcut icon on the wallpaper grid.
+#[derive(Debug, Clone)]
+pub struct DesktopIcon {
+    pub label: &'static str,
+    pub app_id: &'static str,
+    pub rect: Rect,
+    pub accent: Color,
+    pub selected: bool,
+}
+
+/// Summary of an open window passed to the taskbar / Alt+Tab UI.
+#[derive(Debug, Clone)]
+pub struct WindowSummary {
+    pub id: WindowId,
+    pub title: String,
+    pub app_id: &'static str,
+    pub minimized: bool,
+    pub focused: bool,
+}
+
+/// Dragging or resizing interaction state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DragMode {
+    None,
+    Move {
+        win_id: WindowId,
+        offset_x: i32,
+        offset_y: i32,
+    },
+    Resize {
+        win_id: WindowId,
+        edges: u8, // bitmask: 1=left, 2=right, 4=top, 8=bottom
+        start_mouse_x: i32,
+        start_mouse_y: i32,
+        start_rect: Rect,
+    },
+}
+
+/// Trait for the bottom taskbar & Start Menu overlay provided by `desktop_shell`.
+pub trait ShellOverlay: Send {
+    fn render(&mut self, fb: &mut DoubleBufferedFb, windows: &[WindowSummary]);
+    fn handle_event(
+        &mut self,
+        event: &InputEvent,
+        screen_w: i32,
+        screen_h: i32,
+        windows: &[WindowSummary],
+    ) -> ShellAction;
+    fn tick(&mut self, uptime_secs: u64) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellAction {
+    None,
+    Consumed,
+    LaunchApp(&'static str),
+    FocusOrToggleWindow(WindowId),
+}
+
+/// Central Window Manager & Fluent Compositor.
+pub struct WindowManager {
+    wallpaper: Vec<u32>,
+    screen_w: i32,
+    screen_h: i32,
+    windows: Vec<ManagedWindow>,
+    next_id: u32,
+    desktop_icons: Vec<DesktopIcon>,
+    cursor_x: i32,
+    cursor_y: i32,
+    drag_mode: DragMode,
+    alt_tab_active: bool,
+    alt_tab_index: usize,
+    needs_redraw: bool,
+    pub pending_actions: Vec<AppAction>,
+}
+
+impl WindowManager {
+    pub fn new(screen_w: i32, screen_h: i32) -> Self {
+        let wallpaper = Self::generate_wallpaper(screen_w as usize, screen_h as usize);
+        let desktop_icons = vec![
+            DesktopIcon {
+                label: "File Explorer",
+                app_id: "explorer",
+                rect: Rect::new(24, 24, 76, 76),
+                accent: Color::rgb(250, 198, 72),
+                selected: false,
+            },
+            DesktopIcon {
+                label: "AI Monitor",
+                app_id: "monitor",
+                rect: Rect::new(24, 116, 76, 76),
+                accent: Color::rgb(76, 175, 255),
+                selected: false,
+            },
+            DesktopIcon {
+                label: "Notepad",
+                app_id: "notepad",
+                rect: Rect::new(24, 208, 76, 76),
+                accent: Color::rgb(138, 180, 248),
+                selected: false,
+            },
+        ];
+
+        Self {
+            wallpaper,
+            screen_w,
+            screen_h,
+            windows: Vec::new(),
+            next_id: 1,
+            desktop_icons,
+            cursor_x: screen_w / 2,
+            cursor_y: screen_h / 2,
+            drag_mode: DragMode::None,
+            alt_tab_active: false,
+            alt_tab_index: 0,
+            needs_redraw: true,
+            pending_actions: Vec::new(),
+        }
+    }
+
+    /// Generates a Windows 11 "Bloom"-inspired procedural gradient wallpaper
+    /// using pure integer arithmetic (called once at boot).
+    fn generate_wallpaper(w: usize, h: usize) -> Vec<u32> {
+        let mut buf = vec![0u32; w * h];
+        let cx1 = (w as i32 * 55) / 100;
+        let cy1 = (h as i32 * 45) / 100;
+        let cx2 = (w as i32 * 42) / 100;
+        let cy2 = (h as i32 * 58) / 100;
+
+        for y in 0..h {
+            let t_y = ((y * 255) / h.max(1)) as u8;
+            let base = Color::lerp(theme::WALLPAPER_TOP, theme::WALLPAPER_BOTTOM, t_y);
+            for x in 0..w {
+                let dx1 = (x as i32 - cx1).abs();
+                let dy1 = (y as i32 - cy1).abs();
+                let dist1 = (dx1 + dy1) / 3;
+                let mut px = base.0;
+                if dist1 < 220 {
+                    let glow_a = ((220 - dist1) * 140) / 220;
+                    px = theme::WALLPAPER_GLOW_A.with_alpha(glow_a as u8).blend_over(px);
+                }
+
+                let dx2 = (x as i32 - cx2).abs();
+                let dy2 = (y as i32 - cy2).abs();
+                let dist2 = (dx2 + dy2) / 3;
+                if dist2 < 180 {
+                    let glow_b = ((180 - dist2) * 110) / 180;
+                    px = theme::WALLPAPER_GLOW_B.with_alpha(glow_b as u8).blend_over(px);
+                }
+
+                buf[y * w + x] = px;
+            }
+        }
+        buf
+    }
+
+    pub fn spawn_window(&mut self, rect: Rect, app: Box<dyn WindowApp>) -> WindowId {
+        let id = WindowId(self.next_id);
+        self.next_id += 1;
+        self.windows.push(ManagedWindow {
+            id,
+            rect,
+            restore_rect: rect,
+            state: WindowState::Normal,
+            min_w: 320,
+            min_h: 220,
+            app,
+        });
+        self.needs_redraw = true;
+        id
+    }
+
+    pub fn window_summaries(&self) -> Vec<WindowSummary> {
+        let top_id = self.windows.last().map(|w| w.id);
+        self.windows
+            .iter()
+            .map(|w| WindowSummary {
+                id: w.id,
+                title: String::from(w.app.title()),
+                app_id: w.app.app_id(),
+                minimized: w.state == WindowState::Minimized,
+                focused: Some(w.id) == top_id && w.state != WindowState::Minimized,
+            })
+            .collect()
+    }
+
+    pub fn focus_or_toggle(&mut self, id: WindowId) {
+        if let Some(pos) = self.windows.iter().position(|w| w.id == id) {
+            let is_top = pos == self.windows.len() - 1;
+            if self.windows[pos].state == WindowState::Minimized {
+                self.windows[pos].state = WindowState::Normal;
+                let win = self.windows.remove(pos);
+                self.windows.push(win);
+            } else if is_top {
+                self.windows[pos].state = WindowState::Minimized;
+            } else {
+                let win = self.windows.remove(pos);
+                self.windows.push(win);
+            }
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn handle_input(&mut self, ev: &InputEvent, shell: &mut dyn ShellOverlay) {
+        let summaries = self.window_summaries();
+
+        if let InputEvent::Mouse(m) = ev {
+            self.cursor_x = m.x.clamp(0, self.screen_w - 1);
+            self.cursor_y = m.y.clamp(0, self.screen_h - 1);
+            self.needs_redraw = true;
+        }
+
+        // Handle Alt+Tab keyboard window switcher.
+        if let InputEvent::Key(k) = ev {
+            if k.pressed && k.modifiers.alt && k.scancode == 0x0F {
+                if !self.windows.is_empty() {
+                    if !self.alt_tab_active {
+                        self.alt_tab_active = true;
+                        self.alt_tab_index = self.windows.len().saturating_sub(2);
+                    } else {
+                        self.alt_tab_index = (self.alt_tab_index + 1) % self.windows.len();
+                    }
+                    self.needs_redraw = true;
+                }
+                return;
+            }
+            if !k.pressed && !k.modifiers.alt && self.alt_tab_active {
+                self.alt_tab_active = false;
+                if self.alt_tab_index < self.windows.len() {
+                    let mut win = self.windows.remove(self.alt_tab_index);
+                    if win.state == WindowState::Minimized {
+                        win.state = WindowState::Normal;
+                    }
+                    self.windows.push(win);
+                }
+                self.needs_redraw = true;
+                return;
+            }
+        }
+
+        // Let shell overlay (Taskbar / Start Menu) intercept first.
+        match shell.handle_event(ev, self.screen_w, self.screen_h, &summaries) {
+            ShellAction::Consumed => {
+                self.needs_redraw = true;
+                return;
+            }
+            ShellAction::LaunchApp(app_id) => {
+                self.pending_actions.push(AppAction::LaunchApp(app_id));
+                self.needs_redraw = true;
+                return;
+            }
+            ShellAction::FocusOrToggleWindow(id) => {
+                self.focus_or_toggle(id);
+                return;
+            }
+            ShellAction::None => {}
+        }
+
+        match ev {
+            InputEvent::Mouse(m) => self.handle_mouse(*m),
+            InputEvent::Key(_) => {
+                if let Some(top) = self.windows.last_mut() {
+                    if top.state != WindowState::Minimized {
+                        let act = top.app.handle_event(ev);
+                        self.process_app_action(top.id, act);
+                    }
+                }
+            }
+        }
+    }
+
+    fn handle_mouse(&mut self, m: MouseEvent) {
+        // Active drag/resize takes priority.
+        match self.drag_mode {
+            DragMode::Move {
+                win_id,
+                offset_x,
+                offset_y,
+            } => {
+                if let MouseEventKind::ButtonUp(MouseButton::Left) = m.kind {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.id == win_id) {
+                        // Snap-to-edge on release.
+                        let usable_h = self.screen_h - TASKBAR_HEIGHT;
+                        if m.x <= 8 {
+                            w.state = WindowState::SnappedLeft;
+                            w.rect = Rect::new(0, 0, self.screen_w / 2, usable_h);
+                        } else if m.x >= self.screen_w - 8 {
+                            w.state = WindowState::SnappedRight;
+                            w.rect =
+                                Rect::new(self.screen_w / 2, 0, self.screen_w / 2, usable_h);
+                        } else if m.y <= 4 {
+                            w.state = WindowState::Maximized;
+                            w.rect = Rect::new(0, 0, self.screen_w, usable_h);
+                        }
+                    }
+                    self.drag_mode = DragMode::None;
+                    self.needs_redraw = true;
+                    return;
+                }
+                if let Some(w) = self.windows.iter_mut().find(|w| w.id == win_id) {
+                    if w.state != WindowState::Normal {
+                        w.state = WindowState::Normal;
+                        w.rect.w = w.restore_rect.w;
+                        w.rect.h = w.restore_rect.h;
+                    }
+                    w.rect.x = (m.x - offset_x).clamp(-w.rect.w + 80, self.screen_w - 80);
+                    w.rect.y = (m.y - offset_y).clamp(0, self.screen_h - TASKBAR_HEIGHT - 32);
+                    w.restore_rect = w.rect;
+                    self.needs_redraw = true;
+                }
+                return;
+            }
+            DragMode::Resize {
+                win_id,
+                edges,
+                start_mouse_x,
+                start_mouse_y,
+                start_rect,
+            } => {
+                if let MouseEventKind::ButtonUp(MouseButton::Left) = m.kind {
+                    self.drag_mode = DragMode::None;
+                    self.needs_redraw = true;
+                    return;
+                }
+                if let Some(w) = self.windows.iter_mut().find(|w| w.id == win_id) {
+                    let dx = m.x - start_mouse_x;
+                    let dy = m.y - start_mouse_y;
+                    let mut r = start_rect;
+                    if (edges & 1) != 0 {
+                        let new_w = (start_rect.w - dx).max(w.min_w);
+                        r.x = start_rect.right() - new_w;
+                        r.w = new_w;
+                    }
+                    if (edges & 2) != 0 {
+                        r.w = (start_rect.w + dx).max(w.min_w);
+                    }
+                    if (edges & 4) != 0 {
+                        let new_h = (start_rect.h - dy).max(w.min_h);
+                        r.y = start_rect.bottom() - new_h;
+                        r.h = new_h;
+                    }
+                    if (edges & 8) != 0 {
+                        r.h = (start_rect.h + dy).max(w.min_h);
+                    }
+                    w.rect = r;
+                    w.restore_rect = r;
+                    self.needs_redraw = true;
+                }
+                return;
+            }
+            DragMode::None => {}
+        }
+
+        // Hit-test windows from top to bottom.
+        let hit_idx = self.windows.iter().rposition(|w| {
+            w.state != WindowState::Minimized && w.rect.contains(m.x, m.y)
+        });
+
+        if let Some(idx) = hit_idx {
+            let win_id = self.windows[idx].id;
+
+            // Bring clicked window to front on ButtonDown.
+            let active_idx = if matches!(m.kind, MouseEventKind::ButtonDown(_))
+                && idx != self.windows.len() - 1
+            {
+                let win = self.windows.remove(idx);
+                self.windows.push(win);
+                self.needs_redraw = true;
+                self.windows.len() - 1
+            } else {
+                idx
+            };
+
+            let w = &mut self.windows[active_idx];
+            if matches!(m.kind, MouseEventKind::ButtonDown(MouseButton::Left)) {
+                if w.close_btn_rect().contains(m.x, m.y) {
+                    self.windows.remove(active_idx);
+                    self.needs_redraw = true;
+                    return;
+                }
+                if w.max_btn_rect().contains(m.x, m.y) {
+                    let usable_h = self.screen_h - TASKBAR_HEIGHT;
+                    if w.state == WindowState::Maximized {
+                        w.state = WindowState::Normal;
+                        w.rect = w.restore_rect;
+                    } else {
+                        w.restore_rect = w.rect;
+                        w.state = WindowState::Maximized;
+                        w.rect = Rect::new(0, 0, self.screen_w, usable_h);
+                    }
+                    self.needs_redraw = true;
+                    return;
+                }
+                if w.min_btn_rect().contains(m.x, m.y) {
+                    w.state = WindowState::Minimized;
+                    self.needs_redraw = true;
+                    return;
+                }
+
+                // Check resize edges.
+                let mut edges = 0u8;
+                if m.x < w.rect.x + RESIZE_BORDER {
+                    edges |= 1;
+                } else if m.x >= w.rect.right() - RESIZE_BORDER {
+                    edges |= 2;
+                }
+                if m.y < w.rect.y + RESIZE_BORDER {
+                    edges |= 4;
+                } else if m.y >= w.rect.bottom() - RESIZE_BORDER {
+                    edges |= 8;
+                }
+                if edges != 0 && w.state == WindowState::Normal {
+                    self.drag_mode = DragMode::Resize {
+                        win_id,
+                        edges,
+                        start_mouse_x: m.x,
+                        start_mouse_y: m.y,
+                        start_rect: w.rect,
+                    };
+                    return;
+                }
+
+                // Titlebar drag.
+                if w.titlebar_rect().contains(m.x, m.y) {
+                    self.drag_mode = DragMode::Move {
+                        win_id,
+                        offset_x: m.x - w.rect.x,
+                        offset_y: m.y - w.rect.y,
+                    };
+                    return;
+                }
+            }
+
+            // Route to client area in window-local coordinates.
+            let client = w.client_rect();
+            if client.contains(m.x, m.y) || !matches!(m.kind, MouseEventKind::ButtonDown(_)) {
+                let local_ev = InputEvent::Mouse(MouseEvent {
+                    x: m.x - client.x,
+                    y: m.y - client.y,
+                    kind: m.kind,
+                });
+                let act = w.app.handle_event(&local_ev);
+                self.process_app_action(win_id, act);
+            }
+            return;
+        }
+
+        // Desktop icon hit-testing.
+        if matches!(
+            m.kind,
+            MouseEventKind::ButtonDown(MouseButton::Left)
+                | MouseEventKind::DoubleClick(MouseButton::Left)
+        ) {
+            for icon in &mut self.desktop_icons {
+                let hit = icon.rect.contains(m.x, m.y);
+                icon.selected = hit;
+                if hit && matches!(m.kind, MouseEventKind::DoubleClick(MouseButton::Left)) {
+                    self.pending_actions.push(AppAction::LaunchApp(icon.app_id));
+                }
+            }
+            self.needs_redraw = true;
+        }
+    }
+
+    fn process_app_action(&mut self, win_id: WindowId, act: AppAction) {
+        match act {
+            AppAction::None => {}
+            AppAction::Redraw => self.needs_redraw = true,
+            AppAction::Close => {
+                self.windows.retain(|w| w.id != win_id);
+                self.needs_redraw = true;
+            }
+            other => {
+                self.pending_actions.push(other);
+                self.needs_redraw = true;
+            }
+        }
+    }
+
+    pub fn tick_apps(&mut self, shell: &mut dyn ShellOverlay, uptime_secs: u64) {
+        for w in &mut self.windows {
+            if w.app.tick() {
+                self.needs_redraw = true;
+            }
+        }
+        if shell.tick(uptime_secs) {
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn render_if_needed(
+        &mut self,
+        fb: &mut DoubleBufferedFb,
+        shell: &mut dyn ShellOverlay,
+        frame_time_us: u64,
+        tsc: u64,
+    ) {
+        if !self.needs_redraw {
+            return;
+        }
+        self.needs_redraw = false;
+
+        // 1. Blit cached wallpaper.
+        fb.copy_from_slice_region(
+            &self.wallpaper,
+            Rect::new(0, 0, self.screen_w, self.screen_h),
+        );
+
+        // 2. Render desktop icons.
+        for icon in &self.desktop_icons {
+            if icon.selected {
+                fb.fill_rounded_rect(icon.rect, 8, Color::argb(90, 255, 255, 255));
+                fb.draw_rect_outline(icon.rect, Color::argb(160, 130, 190, 255));
+            }
+            // App badge icon
+            let badge = Rect::new(icon.rect.x + 20, icon.rect.y + 10, 36, 36);
+            fb.fill_rounded_rect(badge, 8, icon.accent);
+            fb.draw_text(icon.rect.x + 2, icon.rect.y + 54, icon.label, theme::TEXT_PRIMARY, 1);
+        }
+
+        // 3. Render windows bottom-to-top.
+        let count = self.windows.len();
+        for (i, w) in self.windows.iter_mut().enumerate() {
+            if w.state == WindowState::Minimized {
+                continue;
+            }
+            let focused = i + 1 == count;
+            fb.draw_soft_shadow(w.rect, WINDOW_CORNER_RADIUS);
+            fb.fill_rounded_rect(w.rect, WINDOW_CORNER_RADIUS, theme::WINDOW_BG);
+
+            let title_tint = if focused {
+                theme::TITLEBAR_FOCUSED
+            } else {
+                theme::TITLEBAR_UNFOCUSED
+            };
+            fb.draw_acrylic_rect(w.titlebar_rect(), WINDOW_CORNER_RADIUS, title_tint);
+            fb.draw_text(
+                w.rect.x + 14,
+                w.rect.y + 12,
+                w.app.title(),
+                theme::TEXT_PRIMARY,
+                1,
+            );
+
+            // Window caption buttons (_, [], X)
+            let min_r = w.min_btn_rect();
+            let max_r = w.max_btn_rect();
+            let cls_r = w.close_btn_rect();
+            fb.fill_rounded_rect(min_r, 4, Color::argb(40, 255, 255, 255));
+            fb.fill_rounded_rect(max_r, 4, Color::argb(40, 255, 255, 255));
+            fb.fill_rounded_rect(cls_r, 4, theme::CLOSE_HOVER.with_alpha(170));
+            fb.draw_text(min_r.x + 11, min_r.y + 9, "-", theme::TEXT_PRIMARY, 1);
+            fb.draw_text(max_r.x + 11, max_r.y + 9, "+", theme::TEXT_PRIMARY, 1);
+            fb.draw_text(cls_r.x + 11, cls_r.y + 9, "X", theme::TEXT_PRIMARY, 1);
+
+            let border = if focused {
+                theme::WINDOW_BORDER_FOCUSED
+            } else {
+                theme::WINDOW_BORDER_UNFOCUSED
+            };
+            fb.draw_rect_outline(w.rect, border);
+
+            let client = w.client_rect();
+            let mut canvas = Canvas::new(fb, client);
+            w.app.render(&mut canvas, focused);
+        }
+
+        // 4. Render Taskbar & Start Menu overlay.
+        let summaries = self.window_summaries();
+        shell.render(fb, &summaries);
+
+        // 5. Render Alt+Tab switcher if active.
+        if self.alt_tab_active && !summaries.is_empty() {
+            let card_w = 420;
+            let card_h = 44 + (summaries.len() as i32) * 30;
+            let card_x = (self.screen_w - card_w) / 2;
+            let card_y = (self.screen_h - card_h) / 2;
+            let card = Rect::new(card_x, card_y, card_w, card_h);
+            fb.draw_soft_shadow(card, 12);
+            fb.draw_acrylic_rect(card, 12, theme::START_MENU_GLASS);
+            fb.draw_text(card_x + 16, card_y + 14, "Switch Window", theme::TEXT_SECONDARY, 1);
+            for (idx, s) in summaries.iter().enumerate() {
+                let row = Rect::new(card_x + 12, card_y + 36 + (idx as i32) * 30, card_w - 24, 24);
+                if idx == self.alt_tab_index {
+                    fb.fill_rounded_rect(row, 6, theme::ACCENT.with_alpha(150));
+                }
+                fb.draw_text(row.x + 10, row.y + 8, &s.title, theme::TEXT_PRIMARY, 1);
+            }
+        }
+
+        // 6. Render software cursor on top.
+        Self::draw_cursor(fb, self.cursor_x, self.cursor_y);
+
+        // 7. Mark full/dirty and present to front buffer.
+        fb.dirty.mark_full();
+        fb.present(frame_time_us, tsc);
+    }
+
+    fn draw_cursor(fb: &mut DoubleBufferedFb, cx: i32, cy: i32) {
+        const CURSOR: [&str; 14] = [
+            "X.............",
+            "XX............",
+            "XOX...........",
+            "XOOX..........",
+            "XOOOX.........",
+            "XOOOOX........",
+            "XOOOOOX.......",
+            "XOOOOOOX......",
+            "XOOOOOOOX.....",
+            "XOOOOOXXXX....",
+            "XOOXOOX.......",
+            "XOX.XOOX......",
+            "XX...XOOX.....",
+            "X.....XX......",
+        ];
+        for (dy, row) in CURSOR.iter().enumerate() {
+            for (dx, ch) in row.chars().enumerate() {
+                match ch {
+                    'X' => fb.put_pixel(cx + dx as i32, cy + dy as i32, Color::rgb(12, 14, 18)),
+                    'O' => fb.put_pixel(cx + dx as i32, cy + dy as i32, Color::rgb(248, 250, 255)),
+                    _ => {}
+                }
+            }
+        }
+    }
+}

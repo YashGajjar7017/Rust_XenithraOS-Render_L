@@ -1,0 +1,140 @@
+//! Limine Boot Protocol v8 Raw Request & Response Structures.
+
+use core::ptr::NonNull;
+
+#[used]
+#[link_section = ".limine_requests_start"]
+static LIMINE_REQUESTS_START: [u64; 4] = [
+    0xf6b8f4b39de7d1ae,
+    0xfab91a6940fcb9cf,
+    0x785c6ed015d3e316,
+    0x181e920a7852b9d9,
+];
+
+#[used]
+#[link_section = ".limine_requests"]
+static LIMINE_BASE_REVISION: [u64; 3] = [0xf9562b2d5c95a6c8, 0x6a7b384944536bdc, 2];
+
+#[used]
+#[link_section = ".limine_requests_end"]
+static LIMINE_REQUESTS_END: [u64; 2] = [0xadc0e0531bb10d03, 0x9572709f31764c62];
+
+#[repr(C)]
+pub struct Framebuffer {
+    pub address: *mut u8,
+    pub width: u64,
+    pub height: u64,
+    pub pitch: u64,
+    pub bpp: u16,
+    pub memory_model: u8,
+    pub red_mask_size: u8,
+    pub red_mask_shift: u8,
+    pub green_mask_size: u8,
+    pub green_mask_shift: u8,
+    pub blue_mask_size: u8,
+    pub blue_mask_shift: u8,
+}
+
+#[repr(C)]
+pub struct FramebufferResponse {
+    pub revision: u64,
+    pub framebuffer_count: u64,
+    pub framebuffers: *const *const Framebuffer,
+}
+
+#[repr(C)]
+pub struct FramebufferRequest {
+    pub id: [u64; 4],
+    pub revision: u64,
+    pub response: *const FramebufferResponse,
+}
+
+unsafe impl Sync for FramebufferRequest {}
+
+#[used]
+#[link_section = ".limine_requests"]
+pub static FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x9d5827dcd881dd75,
+        0xa3148604f6fab11b,
+    ],
+    revision: 0,
+    response: core::ptr::null(),
+};
+
+#[repr(C)]
+pub struct HhdmResponse {
+    pub revision: u64,
+    pub offset: u64,
+}
+
+#[repr(C)]
+pub struct HhdmRequest {
+    pub id: [u64; 4],
+    pub revision: u64,
+    pub response: *const HhdmResponse,
+}
+
+unsafe impl Sync for HhdmRequest {}
+
+#[used]
+#[link_section = ".limine_requests"]
+pub static HHDM_REQUEST: HhdmRequest = HhdmRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x48dcf1cb8ad2b852,
+        0x63984e959a98244b,
+    ],
+    revision: 0,
+    response: core::ptr::null(),
+};
+
+pub const MEMMAP_USABLE: u64 = 0;
+
+#[repr(C)]
+pub struct MemmapEntry {
+    pub base: u64,
+    pub length: u64,
+    pub kind: u64,
+}
+
+#[repr(C)]
+pub struct MemmapResponse {
+    pub revision: u64,
+    pub entry_count: u64,
+    pub entries: *const *const MemmapEntry,
+}
+
+#[repr(C)]
+pub struct MemmapRequest {
+    pub id: [u64; 4],
+    pub revision: u64,
+    pub response: *const MemmapResponse,
+}
+
+unsafe impl Sync for MemmapRequest {}
+
+#[used]
+#[link_section = ".limine_requests"]
+pub static MEMMAP_REQUEST: MemmapRequest = MemmapRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x67cf3d9d378a806f,
+        0xe304acdfc50c3c62,
+    ],
+    revision: 0,
+    response: core::ptr::null(),
+};
+
+pub fn hhdm_offset() -> u64 {
+    // SAFETY: Limine populates `HHDM_REQUEST.response` before `_start`.
+    unsafe {
+        NonNull::new(HHDM_REQUEST.response as *mut HhdmResponse)
+            .map(|r| r.as_ref().offset)
+            .unwrap_or(0xffff_8000_0000_0000)
+    }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "desktop_shell"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+spin = { workspace = true }
+compositor = { path = "../compositor" }
+ai_policy = { path = "../ai_policy" }

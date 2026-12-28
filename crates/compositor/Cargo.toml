@@ -1,0 +1,9 @@
+[package]
+name = "compositor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+spin = { workspace = true }
+bitflags = { workspace = true }
+ai_policy = { path = "../ai_policy" }
