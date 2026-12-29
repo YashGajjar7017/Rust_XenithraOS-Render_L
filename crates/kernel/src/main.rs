@@ -145,6 +145,7 @@ fn sync_installed_desktop_icons(wm: &mut WindowManager) {
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     serial::SERIAL1.lock().init();
+    serial::SERIAL2_BRIDGE.lock().init();
     serial_println!("[XenithraOS] Booting x86_64 kernel via Limine...");
 
     let fb_info = boot::framebuffer_info().expect("Limine framebuffer response missing");
@@ -181,6 +182,7 @@ pub extern "C" fn _start() -> ! {
     boot_splash.update_progress(85, "Starting svcmgr Service Graph & AI Policy...");
     svcmgr::register_core_services();
     let _ = svcmgr::SVCMGR.lock().start_all(0);
+    services::procd::PROCD.lock().init_system_procs();
     sched::init();
     sched::SCHEDULER.lock().spawn("ai_policy_worker", ai_policy_worker);
 
@@ -212,6 +214,14 @@ pub extern "C" fn _start() -> ! {
     let mut last_frame_tsc = rdtsc();
 
     loop {
+        // Poll COM2 (`ui_bridge`) for incoming JSON-RPC commands from TypeScript Prism UI.
+        let bridge_ticks = TICK_COUNT.load(Ordering::Relaxed);
+        while let Some(b) = serial::SERIAL2_BRIDGE.lock().try_read_byte() {
+            services::ui_bridge::feed_rx_byte(b, bridge_ticks, |resp_line| {
+                serial::SERIAL2_BRIDGE.lock().write_line(resp_line);
+            });
+        }
+
         if lock_screen.active {
             let mut redraw_lock = false;
             while let Some(ev) = drivers::ps2::pop_event() {

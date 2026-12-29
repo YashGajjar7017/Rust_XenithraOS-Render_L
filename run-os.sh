@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+
+echo "[1/4] Building Rust x86_64 kernel & ISO..."
+make iso
+
+QEMU_SOCK="/tmp/xenithra-ui.sock"
+rm -f "$QEMU_SOCK"
+
+echo "[2/4] Booting XenithraOS in QEMU (COM1=stdio, COM2=ui_bridge socket)..."
+qemu-system-x86_64 -M q35 -m 512M -smp 2 \
+  -serial stdio \
+  -chardev socket,id=uibridge,path="$QEMU_SOCK",server=on,wait=off \
+  -serial chardev:uibridge \
+  -device virtio-vga,xres=1280,yres=800 \
+  -device i8042 \
+  -cdrom build/xenithra-os.iso &
+QEMU_PID=$!
+
+trap "kill $QEMU_PID 2>/dev/null || true" EXIT
+
+echo "[3/4] Starting ui_bridge WebSocket relay on ws://localhost:8765..."
+node scripts/bridge_server.mjs &
+BRIDGE_PID=$!
+trap "kill $QEMU_PID $BRIDGE_PID 2>/dev/null || true" EXIT
+
+echo "[4/4] Starting Apple Prism TypeScript Desktop Shell on http://localhost:5173..."
+cd desktop-prism-ui
+npm run dev

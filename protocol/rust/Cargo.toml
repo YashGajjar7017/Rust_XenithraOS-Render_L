@@ -1,0 +1,4 @@
+[package]
+name = "xenithra_protocol"
+version.workspace = true
+edition.workspace = true

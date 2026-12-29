@@ -2,8 +2,10 @@ use core::fmt;
 use spin::Mutex;
 
 const COM1: u16 = 0x3F8;
+const COM2: u16 = 0x2F8;
 
 pub static SERIAL1: Mutex<SerialPort> = Mutex::new(SerialPort { port: COM1 });
+pub static SERIAL2_BRIDGE: Mutex<SerialPort> = Mutex::new(SerialPort { port: COM2 });
 
 pub struct SerialPort {
     port: u16,
@@ -32,10 +34,28 @@ impl SerialPort {
         while !self.is_transmit_empty() {
             core::hint::spin_loop();
         }
-        // SAFETY: Writing byte to COM1 Transmit Holding Buffer.
+        // SAFETY: Writing byte to UART Transmit Holding Buffer.
         unsafe {
             outb(self.port, byte);
         }
+    }
+
+    pub fn try_read_byte(&self) -> Option<u8> {
+        // SAFETY: Reading Line Status Register (port + 5) bit 0 (Data Ready).
+        unsafe {
+            if (inb(self.port + 5) & 0x01) != 0 {
+                Some(inb(self.port))
+            } else {
+                None
+            }
+        }
+    }
+
+    pub fn write_line(&self, s: &str) {
+        for b in s.bytes() {
+            self.write_byte(b);
+        }
+        self.write_byte(b'\n');
     }
 }
 

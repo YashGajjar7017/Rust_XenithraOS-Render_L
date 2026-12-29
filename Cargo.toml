@@ -5,7 +5,9 @@ members = [
     "crates/compositor",
     "crates/desktop_shell",
     "crates/kernel",
+    "crates/services",
     "crates/svcmgr",
+    "protocol/rust",
 ]
 
 [workspace.package]

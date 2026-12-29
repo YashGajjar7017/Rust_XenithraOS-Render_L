@@ -1,0 +1,11 @@
+[package]
+name = "services"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+spin = { workspace = true }
+ai_policy = { path = "../ai_policy" }
+desktop_shell = { path = "../desktop_shell" }
+svcmgr = { path = "../svcmgr" }
+xenithra_protocol = { path = "../../protocol/rust" }

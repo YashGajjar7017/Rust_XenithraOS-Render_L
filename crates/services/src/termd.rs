@@ -1,0 +1,168 @@
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use ai_policy::{AiModelProfile, ModelDownloadState, ACTIVE_HINTS, AI_ENGINE_CONFIG};
+use desktop_shell::vfs::{notify_vfs_change, ramfs};
+use svcmgr::ipc::SvcCtlCommand;
+use svcmgr::manifest::ServiceState;
+use svcmgr::SVCMGR;
+
+use crate::procd::PROCD;
+
+/// Executes real shell commands inside `termd` against `procd`, `vfsd`, `svcmgr`, and `ai_policyd`.
+pub fn exec_command(cmd_line: &str, tick: u64) -> String {
+    let trimmed = cmd_line.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    match parts[0] {
+        "help" => String::from(
+            "XenithraOS termd commands:\n  help\n  uname\n  ps\n  svcctl <list|start|stop|restart|status> [name]\n  ls [path]\n  cat <path>\n  mkdir <parent> <name>\n  rm <parent> <name>\n  memstat\n  ai-tune <auto|exclusive|fallback>\n",
+        ),
+        "uname" => String::from("XenithraOS 0.2.0-prism x86_64 no_std (Limine + svcmgr)\n"),
+        "ps" => {
+            let procs = PROCD.lock().list();
+            let mut out = String::from("PID   STATE     RSS(KB)  CPU%  BOOST  NAME\n");
+            for p in procs {
+                out.push_str(&format!(
+                    "{:<5} {:<9} {:<8} {:<5} +{}     {}\n",
+                    p.pid,
+                    p.state.as_str(),
+                    p.rss_kb,
+                    p.cpu_pct,
+                    p.priority_boost,
+                    p.name
+                ));
+            }
+            out
+        }
+        "svcctl" => {
+            if parts.len() < 2 || parts[1] == "list" {
+                let snap = SVCMGR.lock().snapshot();
+                let mut out = String::from("SERVICE       STATE     RESTARTS\n");
+                for (name, st, restarts) in snap {
+                    let s = match st {
+                        ServiceState::Ready => "Ready",
+                        ServiceState::Starting => "Starting",
+                        ServiceState::Failed => "Failed",
+                        ServiceState::Stopped => "Stopped",
+                    };
+                    out.push_str(&format!("{:<13} {:<9} {}\n", name, s, restarts));
+                }
+                out
+            } else if parts.len() >= 3 {
+                // Static service names lookup
+                let known = [
+                    "devd", "vfsd", "ai_policyd", "compositor", "shell_srv",
+                    "explorer", "text_editor", "sys_monitor",
+                ];
+                let Some(&svc_name) = known.iter().find(|&&s| s == parts[2]) else {
+                    return format!("svcctl: unknown service '{}'\n", parts[2]);
+                };
+                let cmd = match parts[1] {
+                    "start" => SvcCtlCommand::Start(svc_name),
+                    "stop" => SvcCtlCommand::Stop(svc_name),
+                    "restart" => SvcCtlCommand::Restart(svc_name),
+                    "status" => SvcCtlCommand::Status(svc_name),
+                    _ => return String::from("Usage: svcctl <list|start|stop|restart|status> [name]\n"),
+                };
+                match SVCMGR.lock().svcctl(cmd, tick) {
+                    Ok(msg) => format!("svcctl {}: {}\n", svc_name, msg),
+                    Err(e) => format!("svcctl error: {}\n", e),
+                }
+            } else {
+                String::from("Usage: svcctl <list|start|stop|restart|status> [name]\n")
+            }
+        }
+        "ls" => {
+            let path = parts.get(1).copied().unwrap_or("/");
+            let entries = ramfs().read().list_dir(path);
+            let mut out = String::new();
+            for e in entries {
+                if e.is_dir {
+                    out.push_str(&format!("[DIR]  {}/\n", e.name));
+                } else {
+                    out.push_str(&format!("[FILE] {} ({} B)\n", e.name, e.size));
+                }
+            }
+            if out.is_empty() {
+                format!("(empty or not found: {})\n", path)
+            } else {
+                out
+            }
+        }
+        "cat" => {
+            let Some(path) = parts.get(1) else {
+                return String::from("Usage: cat <path>\n");
+            };
+            ramfs()
+                .read()
+                .read_file(path)
+                .map(|s| format!("{}\n", s))
+                .unwrap_or_else(|| format!("cat: {}: not found\n", path))
+        }
+        "mkdir" => {
+            if parts.len() < 3 {
+                return String::from("Usage: mkdir <parent> <name>\n");
+            }
+            match ramfs().write().create_dir(parts[1], parts[2]) {
+                Ok(()) => {
+                    notify_vfs_change();
+                    format!("Created directory {}/{}\n", parts[1], parts[2])
+                }
+                Err(e) => format!("mkdir error: {}\n", e),
+            }
+        }
+        "rm" => {
+            if parts.len() < 3 {
+                return String::from("Usage: rm <parent> <name>\n");
+            }
+            match ramfs().write().delete(parts[1], parts[2]) {
+                Ok(()) => {
+                    notify_vfs_change();
+                    format!("Deleted {}/{}\n", parts[1], parts[2])
+                }
+                Err(e) => format!("rm error: {}\n", e),
+            }
+        }
+        "memstat" => {
+            let hints = *ACTIVE_HINTS.read();
+            format!(
+                "Kernel Heap: 32768 KB static BSS\nSlab Watermarks: {}%..{}%\nPage-Cache Eviction Weight: {}\n",
+                hints.slab_low_watermark_pct,
+                hints.slab_high_watermark_pct,
+                hints.page_cache_eviction_weight
+            )
+        }
+        "ai-tune" => {
+            let mode = parts.get(1).copied().unwrap_or("status");
+            let mut cfg = AI_ENGINE_CONFIG.write();
+            match mode {
+                "exclusive" => {
+                    cfg.exclusive_ai_mode = true;
+                    cfg.download_state = ModelDownloadState::Active;
+                    String::from("ai_policyd: switched to EXCLUSIVE AI COMPUTE mode\n")
+                }
+                "auto" => {
+                    cfg.exclusive_ai_mode = false;
+                    cfg.selected_profile = AiModelProfile::BuiltinTiny;
+                    cfg.download_state = ModelDownloadState::Active;
+                    String::from("ai_policyd: switched to BALANCED ADVISORY mode\n")
+                }
+                "fallback" => {
+                    cfg.exclusive_ai_mode = false;
+                    cfg.download_state = ModelDownloadState::NotDownloaded;
+                    String::from("ai_policyd: deterministic fallback armed\n")
+                }
+                _ => format!(
+                    "ai_policyd: profile={} exclusive={}\n",
+                    cfg.selected_profile.name(),
+                    cfg.exclusive_ai_mode
+                ),
+            }
+        }
+        other => format!("termd: command not found: '{}'. Type 'help'.\n", other),
+    }
+}
