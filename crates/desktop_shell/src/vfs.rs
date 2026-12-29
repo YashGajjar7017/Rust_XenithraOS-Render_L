@@ -2,6 +2,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use spin::{Once, RwLock};
 
 #[derive(Debug, Clone)]
@@ -192,7 +193,16 @@ impl RamFs {
 }
 
 static GLOBAL_RAMFS: Once<RwLock<RamFs>> = Once::new();
+static VFSD_WATCH_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn ramfs() -> &'static RwLock<RamFs> {
     GLOBAL_RAMFS.call_once(|| RwLock::new(RamFs::new_seeded()))
+}
+
+pub fn notify_vfs_change() {
+    VFSD_WATCH_SEQ.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn vfsd_watch_seq() -> u64 {
+    VFSD_WATCH_SEQ.load(Ordering::Relaxed)
 }

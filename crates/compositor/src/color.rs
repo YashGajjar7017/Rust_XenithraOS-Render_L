@@ -75,6 +75,65 @@ impl Color {
     }
 }
 
+/// Hot-swappable Theme Mode (Dark Fluent Glass vs. Light Mica).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeMode {
+    DarkFluentGlass,
+    LightMica,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ThemePalette {
+    pub mode: ThemeMode,
+    pub accent: Color,
+    pub window_bg: Color,
+    pub window_surface: Color,
+    pub titlebar_focused: Color,
+    pub titlebar_unfocused: Color,
+    pub dock_glass: Color,
+    pub topbar_glass: Color,
+    pub text_primary: Color,
+    pub text_secondary: Color,
+    pub border_focused: Color,
+}
+
+impl ThemePalette {
+    pub const fn dark_fluent(accent: Color) -> Self {
+        Self {
+            mode: ThemeMode::DarkFluentGlass,
+            accent,
+            window_bg: theme::WINDOW_BG,
+            window_surface: theme::WINDOW_SURFACE,
+            titlebar_focused: theme::TITLEBAR_FOCUSED,
+            titlebar_unfocused: theme::TITLEBAR_UNFOCUSED,
+            dock_glass: theme::PRISM_DOCK_GLASS,
+            topbar_glass: theme::PRISM_TOPBAR_GLASS,
+            text_primary: theme::TEXT_PRIMARY,
+            text_secondary: theme::TEXT_SECONDARY,
+            border_focused: theme::WINDOW_BORDER_FOCUSED,
+        }
+    }
+
+    pub const fn light_mica(accent: Color) -> Self {
+        Self {
+            mode: ThemeMode::LightMica,
+            accent,
+            window_bg: Color::rgb(242, 245, 250),
+            window_surface: Color::rgb(228, 234, 244),
+            titlebar_focused: Color::argb(225, 236, 242, 252),
+            titlebar_unfocused: Color::argb(200, 224, 230, 240),
+            dock_glass: Color::argb(190, 236, 242, 252),
+            topbar_glass: Color::argb(195, 238, 244, 252),
+            text_primary: Color::rgb(22, 26, 36),
+            text_secondary: Color::rgb(78, 88, 108),
+            border_focused: accent,
+        }
+    }
+}
+
+pub static ACTIVE_THEME: spin::RwLock<ThemePalette> =
+    spin::RwLock::new(ThemePalette::dark_fluent(theme::ACCENT));
+
 /// Windows 11 Fluent / Glassmorphic Dark-Mica inspired palette.
 pub mod theme {
     use super::Color;

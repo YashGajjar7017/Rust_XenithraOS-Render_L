@@ -15,3 +15,4 @@ bitflags = { workspace = true }
 ai_policy = { path = "../ai_policy" }
 compositor = { path = "../compositor" }
 desktop_shell = { path = "../desktop_shell" }
+svcmgr = { path = "../svcmgr" }

@@ -1,7 +1,7 @@
 use alloc::format;
 
 use ai_policy::{AiModelProfile, ModelDownloadState, AI_ENGINE_CONFIG};
-use compositor::color::{theme, Color};
+use compositor::color::{theme, Color, ThemeMode, ThemePalette, ACTIVE_THEME};
 use compositor::framebuffer::Rect;
 use compositor::input::{InputEvent, MouseButton, MouseEventKind};
 use compositor::window::{AppAction, Canvas, WindowApp};
@@ -166,6 +166,16 @@ impl WindowApp for SettingsApp {
         };
         canvas.fill_rounded_rect(w - 134, upd_y + 6, 112, 28, 5, theme::WEB3_VIOLET);
         canvas.draw_text(w - 122, upd_y + 16, upd_btn_lbl, theme::TEXT_PRIMARY, 1);
+
+        // Hot-swappable Theme Service (Dark Fluent Glass / Light Mica)
+        let pal = *ACTIVE_THEME.read();
+        let th_y = 378;
+        let th_lbl = match pal.mode {
+            ThemeMode::DarkFluentGlass => "Theme: Dark Fluent Glass (Click to switch Light Mica)",
+            ThemeMode::LightMica => "Theme: Light Mica (Click to switch Dark Fluent Glass)",
+        };
+        canvas.fill_rounded_rect(14, th_y, w - 28, 28, 6, pal.accent.with_alpha(130));
+        canvas.draw_text(22, th_y + 10, th_lbl, theme::TEXT_PRIMARY, 1);
     }
 
     fn handle_event(&mut self, event: &InputEvent) -> AppAction {
@@ -223,6 +233,16 @@ impl WindowApp for SettingsApp {
                     "XenithraOS 0.2.0-prism (Cloud API Synced)\n",
                 );
             }
+            return AppAction::Redraw;
+        }
+
+        // Hot-swappable Theme Service toggle
+        if Rect::new(14, 378, 550, 28).contains(m.x, m.y) {
+            let mut pal = ACTIVE_THEME.write();
+            *pal = match pal.mode {
+                ThemeMode::DarkFluentGlass => ThemePalette::light_mica(theme::WEB3_CYAN),
+                ThemeMode::LightMica => ThemePalette::dark_fluent(theme::ACCENT),
+            };
             return AppAction::Redraw;
         }
 

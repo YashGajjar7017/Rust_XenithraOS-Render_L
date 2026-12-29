@@ -5,7 +5,8 @@ use core::ptr;
 use ai_policy::{TelemetryEventKind, TelemetrySample, TELEMETRY_RING};
 
 use crate::color::Color;
-use crate::font::{glyph, FONT_W};
+use crate::font::{glyph, glyph_coverage, FONT_H, FONT_W};
+use crate::icons::ICON_SIZE;
 
 /// Axis-aligned integer rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,47 +179,62 @@ impl DoubleBufferedFb {
         self.fill_rect(Rect::new(r.right() - 1, r.y, 1, r.h), color);
     }
 
-    /// Draws a rounded rectangle using pure integer distance checks (fast interior fill).
+    /// SDF rounded rectangle with anti-aliased 1px edge coverage.
     pub fn fill_rounded_rect(&mut self, r: Rect, radius: i32, color: Color) {
         if radius <= 0 || r.w <= 0 || r.h <= 0 {
             self.fill_rect(r, color);
             return;
         }
         let rad = radius.min(r.w / 2).min(r.h / 2);
-        let r2 = rad * rad;
+        let r_inner2 = (rad - 1) * (rad - 1);
+        let r_outer2 = rad * rad;
 
-        // Fast center and side strips
+        // Fast interior & side strips
         self.fill_rect(Rect::new(r.x + rad, r.y, r.w - 2 * rad, r.h), color);
         self.fill_rect(Rect::new(r.x, r.y + rad, rad, r.h - 2 * rad), color);
         self.fill_rect(Rect::new(r.right() - rad, r.y + rad, rad, r.h - 2 * rad), color);
 
-        // 4 corner quadrants only
+        // 4 corner quadrants with SDF anti-aliased coverage
         for dy in 0..rad {
             for dx in 0..rad {
                 let cx = rad - dx - 1;
                 let cy = rad - dy - 1;
-                if cx * cx + cy * cy <= r2 {
-                    self.put_pixel(r.x + dx, r.y + dy, color);
-                    self.put_pixel(r.right() - 1 - dx, r.y + dy, color);
-                    self.put_pixel(r.x + dx, r.bottom() - 1 - dy, color);
-                    self.put_pixel(r.right() - 1 - dx, r.bottom() - 1 - dy, color);
-                }
+                let d2 = cx * cx + cy * cy;
+                let cov_col = if d2 <= r_inner2 {
+                    color
+                } else if d2 <= r_outer2 {
+                    color.with_alpha((color.a() / 2).max(24))
+                } else {
+                    continue;
+                };
+                self.put_pixel(r.x + dx, r.y + dy, cov_col);
+                self.put_pixel(r.right() - 1 - dx, r.y + dy, cov_col);
+                self.put_pixel(r.x + dx, r.bottom() - 1 - dy, cov_col);
+                self.put_pixel(r.right() - 1 - dx, r.bottom() - 1 - dy, cov_col);
             }
         }
     }
 
-    /// Soft drop shadow approximation using concentric translucent rounded rects.
+    /// Multi-stop ambient + contact drop shadow (tight dark contact + wide ambient penumbra).
     pub fn draw_soft_shadow(&mut self, r: Rect, radius: i32) {
-        for spread in (1..=3).rev() {
-            let alpha = (4 - spread) as u8 * 18;
+        // Wide ambient shadow
+        for spread in [8i32, 5, 3] {
+            let alpha = match spread {
+                8 => 18,
+                5 => 28,
+                _ => 38,
+            };
             let sr = Rect::new(
-                r.x - spread + 2,
+                r.x - spread,
                 r.y - spread + 4,
                 r.w + spread * 2,
                 r.h + spread * 2,
             );
             self.fill_rounded_rect(sr, radius + spread, Color::argb(alpha, 0, 0, 0));
         }
+        // Tight contact shadow at bottom edge
+        let contact = Rect::new(r.x - 1, r.y + 1, r.w + 2, r.h + 2);
+        self.fill_rounded_rect(contact, radius + 1, Color::argb(68, 0, 0, 0));
     }
 
     /// Draws a true rounded-corner 1px outline using integer distance checks.
@@ -252,48 +268,69 @@ impl DoubleBufferedFb {
         }
     }
 
-    /// Acrylic / Apple Liquid Glass approximation: 2D 5-tap integer frosted blur
-    /// on the backbuffer followed by a rounded translucent tint overlay.
+    /// 2-Pass Downsampled Dual-Kawase / Tent Blur Approximation for Acrylic/Glass surfaces:
+    /// Pass 1: Downsample 2x2 into a half-resolution scratch buffer.
+    /// Pass 2: 5-tap tent blur on the half-res buffer and upsample back with premultiplied tint.
     pub fn draw_acrylic_rect(&mut self, r: Rect, radius: i32, tint: Color) {
         let screen = Rect::new(2, 2, self.width as i32 - 4, self.height as i32 - 4);
         if let Some(c) = r.intersect(screen) {
-            let mut row_tmp = vec![0u32; c.w as usize];
-            for y in c.y..c.bottom() {
-                let row_up = ((y - 2) as usize) * self.width;
-                let row_mid = (y as usize) * self.width;
-                let row_dn = ((y + 2) as usize) * self.width;
-                for i in 0..c.w as usize {
-                    let x = c.x as usize + i;
-                    let p0 = self.back_buffer[row_mid + x - 2];
-                    let p1 = self.back_buffer[row_mid + x + 2];
-                    let p2 = self.back_buffer[row_up + x];
-                    let p3 = self.back_buffer[row_dn + x];
-                    let p4 = self.back_buffer[row_mid + x];
-                    let r_sum = ((p0 >> 16) & 0xFF)
-                        + ((p1 >> 16) & 0xFF)
-                        + ((p2 >> 16) & 0xFF)
-                        + ((p3 >> 16) & 0xFF)
-                        + ((p4 >> 16) & 0xFF);
-                    let g_sum = ((p0 >> 8) & 0xFF)
-                        + ((p1 >> 8) & 0xFF)
-                        + ((p2 >> 8) & 0xFF)
-                        + ((p3 >> 8) & 0xFF)
-                        + ((p4 >> 8) & 0xFF);
-                    let b_sum =
-                        (p0 & 0xFF) + (p1 & 0xFF) + (p2 & 0xFF) + (p3 & 0xFF) + (p4 & 0xFF);
-                    row_tmp[i] = 0xFF00_0000
-                        | ((r_sum / 5) << 16)
-                        | ((g_sum / 5) << 8)
-                        | (b_sum / 5);
+            let hw = (c.w as usize / 2).max(2);
+            let hh = (c.h as usize / 2).max(2);
+            let mut half = vec![0u32; hw * hh];
+
+            // Pass 1: 2x2 downsample
+            for hy in 0..hh {
+                let sy = (c.y as usize) + hy * 2;
+                let row0 = sy * self.width;
+                let row1 = (sy + 1).min(self.height - 1) * self.width;
+                for hx in 0..hw {
+                    let sx = (c.x as usize) + hx * 2;
+                    let p0 = self.back_buffer[row0 + sx];
+                    let p1 = self.back_buffer[row0 + (sx + 1).min(self.width - 1)];
+                    let p2 = self.back_buffer[row1 + sx];
+                    let p3 = self.back_buffer[row1 + (sx + 1).min(self.width - 1)];
+                    let r_s = ((p0 >> 16) & 0xFF) + ((p1 >> 16) & 0xFF) + ((p2 >> 16) & 0xFF) + ((p3 >> 16) & 0xFF);
+                    let g_s = ((p0 >> 8) & 0xFF) + ((p1 >> 8) & 0xFF) + ((p2 >> 8) & 0xFF) + ((p3 >> 8) & 0xFF);
+                    let b_s = (p0 & 0xFF) + (p1 & 0xFF) + (p2 & 0xFF) + (p3 & 0xFF);
+                    half[hy * hw + hx] = 0xFF00_0000 | ((r_s >> 2) << 16) | ((g_s >> 2) << 8) | (b_s >> 2);
                 }
-                self.back_buffer[row_mid + c.x as usize..row_mid + c.x as usize + c.w as usize]
-                    .copy_from_slice(&row_tmp);
+            }
+
+            // Pass 2: 5-tap Kawase tent blur on half-res & upsample
+            for y in c.y..c.bottom() {
+                let hy = (((y - c.y) as usize) / 2).clamp(1, hh.saturating_sub(2));
+                let row_dst = (y as usize) * self.width;
+                for x in c.x..c.right() {
+                    let hx = (((x - c.x) as usize) / 2).clamp(1, hw.saturating_sub(2));
+                    let pc = half[hy * hw + hx];
+                    let pl = half[hy * hw + hx - 1];
+                    let pr = half[hy * hw + hx + 1];
+                    let pu = half[(hy - 1) * hw + hx];
+                    let pd = half[(hy + 1) * hw + hx];
+                    let r_s = (((pc >> 16) & 0xFF) * 2 + ((pl >> 16) & 0xFF) + ((pr >> 16) & 0xFF) + ((pu >> 16) & 0xFF) + ((pd >> 16) & 0xFF)) / 6;
+                    let g_s = (((pc >> 8) & 0xFF) * 2 + ((pl >> 8) & 0xFF) + ((pr >> 8) & 0xFF) + ((pu >> 8) & 0xFF) + ((pd >> 8) & 0xFF)) / 6;
+                    let b_s = ((pc & 0xFF) * 2 + (pl & 0xFF) + (pr & 0xFF) + (pu & 0xFF) + (pd & 0xFF)) / 6;
+                    self.back_buffer[row_dst + x as usize] = 0xFF00_0000 | (r_s << 16) | (g_s << 8) | b_s;
+                }
             }
         }
         self.fill_rounded_rect(r, radius, tint);
     }
 
+    /// Blits a 32x32 premultiplied RGBA icon from `icons::rasterize_icon`.
+    pub fn draw_rgba_icon(&mut self, x: i32, y: i32, icon_px: &[u32]) {
+        for iy in 0..ICON_SIZE {
+            for ix in 0..ICON_SIZE {
+                let c = Color(icon_px[iy * ICON_SIZE + ix]);
+                if c.a() > 0 {
+                    self.put_pixel(x + ix as i32, y + iy as i32, c);
+                }
+            }
+        }
+    }
+
     pub fn draw_text(&mut self, x: i32, y: i32, text: &str, color: Color, scale: usize) {
+        let sc = scale.max(1);
         let mut cx = x;
         for ch in text.chars() {
             if ch == '\n' {
@@ -301,26 +338,16 @@ impl DoubleBufferedFb {
                 continue;
             }
             let g = glyph(ch);
-            for (row, bits) in g.iter().enumerate() {
-                for col in 0..FONT_W {
-                    if (bits & (0x80 >> col)) != 0 {
-                        if scale == 1 {
-                            self.put_pixel(cx + col as i32, y + row as i32, color);
-                        } else {
-                            self.fill_rect(
-                                Rect::new(
-                                    cx + (col * scale) as i32,
-                                    y + (row * scale) as i32,
-                                    scale as i32,
-                                    scale as i32,
-                                ),
-                                color,
-                            );
-                        }
+            for py in 0..(FONT_H * sc) {
+                for px in 0..(FONT_W * sc) {
+                    let cov = glyph_coverage(&g, px, py, sc);
+                    if cov > 0 {
+                        let a = ((color.a() as u16 * cov as u16) / 255) as u8;
+                        self.put_pixel(cx + px as i32, y + py as i32, color.with_alpha(a));
                     }
                 }
             }
-            cx += (FONT_W * scale) as i32;
+            cx += (FONT_W * sc) as i32;
         }
     }
 

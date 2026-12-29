@@ -7,3 +7,4 @@ edition.workspace = true
 spin = { workspace = true }
 compositor = { path = "../compositor" }
 ai_policy = { path = "../ai_policy" }
+svcmgr = { path = "../svcmgr" }

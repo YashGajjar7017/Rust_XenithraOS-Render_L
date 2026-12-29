@@ -3,8 +3,9 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::color::{theme, Color};
+use crate::color::{theme, Color, ACTIVE_THEME};
 use crate::framebuffer::{DoubleBufferedFb, Rect};
+use crate::icons::{rasterize_icon, IconKind};
 use crate::input::{InputEvent, MouseButton, MouseEvent, MouseEventKind};
 use crate::window::{AppAction, Canvas, ManagedWindow, WindowApp, WindowId, WindowState};
 
@@ -583,32 +584,30 @@ impl WindowManager {
             Rect::new(0, 0, self.screen_w, self.screen_h),
         );
 
-        // 2. Render desktop icons with hover & selection highlights.
+        // 2. Render desktop icons with hover, selection highlights, and 32x32 RGBA icons.
+        let pal = *ACTIVE_THEME.read();
         for icon in &self.desktop_icons {
             let hovered = icon.rect.contains(self.cursor_x, self.cursor_y);
             if icon.selected {
                 fb.fill_rounded_rect(icon.rect, 12, Color::argb(95, 255, 255, 255));
-                fb.draw_rounded_outline(icon.rect, 12, Color::argb(180, 130, 190, 255));
+                fb.draw_rounded_outline(icon.rect, 12, pal.border_focused);
             } else if hovered {
                 fb.fill_rounded_rect(icon.rect, 12, Color::argb(45, 255, 255, 255));
             }
-            // Layered app badge icon
-            let badge = Rect::new(icon.rect.x + 20, icon.rect.y + 10, 36, 36);
-            fb.fill_rounded_rect(badge, 8, icon.accent);
-            fb.fill_rounded_rect(
-                Rect::new(badge.x + 6, badge.y + 8, 24, 5),
-                2,
-                Color::argb(160, 255, 255, 255),
-            );
-            fb.fill_rounded_rect(
-                Rect::new(badge.x + 6, badge.y + 17, 16, 4),
-                2,
-                Color::argb(110, 255, 255, 255),
-            );
+            let kind = match icon.app_id {
+                "browser" => IconKind::Browser,
+                "explorer" => IconKind::Explorer,
+                "monitor" => IconKind::Monitor,
+                "notepad" => IconKind::Notepad,
+                "packages" => IconKind::Packages,
+                _ => IconKind::Settings,
+            };
+            let rgba = rasterize_icon(kind);
+            fb.draw_rgba_icon(icon.rect.x + 22, icon.rect.y + 10, &rgba);
             fb.draw_text(icon.rect.x + 2, icon.rect.y + 54, icon.label, theme::TEXT_PRIMARY, 1);
         }
 
-        // 3. Render windows bottom-to-top.
+        // 3. Render windows bottom-to-top using ACTIVE_THEME (Dark Fluent Glass / Light Mica).
         let count = self.windows.len();
         for (i, w) in self.windows.iter_mut().enumerate() {
             if w.state == WindowState::Minimized {
@@ -616,19 +615,19 @@ impl WindowManager {
             }
             let focused = i + 1 == count;
             fb.draw_soft_shadow(w.rect, WINDOW_CORNER_RADIUS);
-            fb.fill_rounded_rect(w.rect, WINDOW_CORNER_RADIUS, theme::WINDOW_BG);
+            fb.fill_rounded_rect(w.rect, WINDOW_CORNER_RADIUS, pal.window_bg);
 
             let title_tint = if focused {
-                theme::TITLEBAR_FOCUSED
+                pal.titlebar_focused
             } else {
-                theme::TITLEBAR_UNFOCUSED
+                pal.titlebar_unfocused
             };
             fb.draw_acrylic_rect(w.titlebar_rect(), WINDOW_CORNER_RADIUS, title_tint);
             fb.draw_text(
                 w.rect.x + 14,
                 w.rect.y + 12,
                 w.app.title(),
-                theme::TEXT_PRIMARY,
+                pal.text_primary,
                 1,
             );
 

@@ -178,7 +178,9 @@ pub extern "C" fn _start() -> ! {
     boot_splash.update_progress(65, "Starting PS/2 Keyboard & Mouse I/O Drivers...");
     drivers::ps2::init(width as i32, height as i32);
 
-    boot_splash.update_progress(85, "Starting Scheduler & AI Policy Engine...");
+    boot_splash.update_progress(85, "Starting svcmgr Service Graph & AI Policy...");
+    svcmgr::register_core_services();
+    let _ = svcmgr::SVCMGR.lock().start_all(0);
     sched::init();
     sched::SCHEDULER.lock().spawn("ai_policy_worker", ai_policy_worker);
 
@@ -272,6 +274,9 @@ pub extern "C" fn _start() -> ! {
         sync_installed_desktop_icons(&mut wm);
 
         let ticks = TICK_COUNT.load(Ordering::Relaxed);
+        if ticks % 500 == 0 {
+            svcmgr::SVCMGR.lock().supervise_tick(ticks);
+        }
         wm.tick_apps(&mut shell, ticks / 1000);
 
         let now_tsc = rdtsc();

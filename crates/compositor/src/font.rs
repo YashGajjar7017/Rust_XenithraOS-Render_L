@@ -18,6 +18,41 @@ pub fn measure_text_width(text: &str, scale: usize) -> usize {
     text.chars().count() * FONT_W * scale
 }
 
+/// Computes anti-aliased grayscale coverage (0..=255) at sub-glyph coordinates `(gx, gy)`
+/// inside an `8*scale x 8*scale` box, smoothing diagonal edges.
+pub fn glyph_coverage(g: &[u8; 8], px: usize, py: usize, scale: usize) -> u8 {
+    let sx = px / scale;
+    let sy = py / scale;
+    let hit = (g[sy.min(7)] & (0x80 >> sx.min(7))) != 0;
+    if scale <= 1 {
+        return if hit { 255 } else { 0 };
+    }
+    if hit {
+        return 255;
+    }
+    // Check 4-neighbor coverage for smooth corner anti-aliasing at >=2x DPI scale
+    let mut neighbors = 0u16;
+    if sx > 0 && (g[sy] & (0x80 >> (sx - 1))) != 0 {
+        neighbors += 1;
+    }
+    if sx < 7 && (g[sy] & (0x80 >> (sx + 1))) != 0 {
+        neighbors += 1;
+    }
+    if sy > 0 && (g[sy - 1] & (0x80 >> sx)) != 0 {
+        neighbors += 1;
+    }
+    if sy < 7 && (g[sy + 1] & (0x80 >> sx)) != 0 {
+        neighbors += 1;
+    }
+    if neighbors >= 3 {
+        140
+    } else if neighbors == 2 {
+        72
+    } else {
+        0
+    }
+}
+
 #[rustfmt::skip]
 const FONT_8X8: [[u8; 8]; 95] = [
     [0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00], // ' '

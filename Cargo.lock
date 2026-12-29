@@ -31,6 +31,7 @@ dependencies = [
  "ai_policy",
  "compositor",
  "spin",
+ "svcmgr",
 ]
 
 [[package]]
@@ -42,6 +43,7 @@ dependencies = [
  "compositor",
  "desktop_shell",
  "spin",
+ "svcmgr",
 ]
 
 [[package]]
@@ -66,4 +68,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
  "lock_api",
+]
+
+[[package]]
+name = "svcmgr"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "spin",
 ]

@@ -5,6 +5,8 @@ use compositor::color::{theme, Color};
 use compositor::framebuffer::Rect;
 use compositor::input::{InputEvent, MouseButton, MouseEventKind};
 use compositor::window::{AppAction, Canvas, WindowApp};
+use svcmgr::manifest::ServiceState;
+use svcmgr::SVCMGR;
 
 /// System Monitor & AI Policy Dashboard window.
 pub struct SystemMonitorApp {
@@ -96,7 +98,28 @@ impl WindowApp for SystemMonitorApp {
         let mut ry = 152;
         for line in &rows {
             canvas.draw_text(16, ry, line, theme::TEXT_PRIMARY, 1);
-            ry += 18;
+            ry += 16;
+        }
+
+        // svcmgr / svcctl supervised service graph readout
+        let snap = SVCMGR.lock().snapshot();
+        canvas.draw_text(16, ry + 6, "svcmgr Supervised Services (svcctl):", theme::WEB3_CYAN, 1);
+        let mut sx = 16;
+        let mut sy = ry + 22;
+        for (name, st, restarts) in snap {
+            let st_ch = match st {
+                ServiceState::Ready => "OK",
+                ServiceState::Starting => "..",
+                ServiceState::Failed => "ERR",
+                ServiceState::Stopped => "OFF",
+            };
+            let tag = format!("{}:{}({})", name, st_ch, restarts);
+            canvas.draw_text(sx, sy, &tag, theme::TEXT_SECONDARY, 1);
+            sx += 150;
+            if sx + 140 > w {
+                sx = 16;
+                sy += 16;
+            }
         }
     }
 
