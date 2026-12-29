@@ -22,6 +22,7 @@ use compositor::color::theme;
 use compositor::framebuffer::{DoubleBufferedFb, Rect};
 use compositor::manager::{PowerAction, WindowManager};
 use compositor::window::AppAction;
+use desktop_shell::browser::BrowserApp;
 use desktop_shell::explorer::FileExplorerApp;
 use desktop_shell::lock_screen::{LockOutcome, LockScreen};
 use desktop_shell::monitor::SystemMonitorApp;
@@ -30,6 +31,7 @@ use desktop_shell::pkg_manager::VulenRtApp;
 use desktop_shell::settings::SettingsApp;
 use desktop_shell::taskbar::TaskbarShell;
 use desktop_shell::vfs::ramfs;
+use desktop_shell::winexec::WinExecApp;
 
 use crate::arch::idt::TICK_COUNT;
 use crate::serial::{outb, rdtsc};
@@ -97,6 +99,9 @@ fn handle_power_action(action: PowerAction, lock: &mut LockScreen) {
 
 fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc::string::String>) {
     match app_id {
+        "browser" => {
+            wm.spawn_window(Rect::new(140, 56, 680, 460), Box::new(BrowserApp::new()));
+        }
         "explorer" => {
             wm.spawn_window(Rect::new(160, 70, 620, 420), Box::new(FileExplorerApp::new()));
         }
@@ -111,6 +116,10 @@ fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc
         }
         "packages" => {
             wm.spawn_window(Rect::new(200, 85, 560, 360), Box::new(VulenRtApp::new()));
+        }
+        "winexec" => {
+            let p = file_path.unwrap_or_else(|| alloc::string::String::from("/Programs/calc.exe"));
+            wm.spawn_window(Rect::new(240, 110, 520, 340), Box::new(WinExecApp::new(p)));
         }
         _ => {}
     }
@@ -255,6 +264,7 @@ pub extern "C" fn _start() -> ! {
             match act {
                 AppAction::LaunchApp(id) => spawn_app_by_id(&mut wm, id, None),
                 AppAction::OpenTextFile(path) => spawn_app_by_id(&mut wm, "notepad", Some(path)),
+                AppAction::OpenExeFile(path) => spawn_app_by_id(&mut wm, "winexec", Some(path)),
                 _ => {}
             }
         }

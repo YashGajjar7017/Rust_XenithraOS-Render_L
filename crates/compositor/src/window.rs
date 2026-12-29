@@ -24,6 +24,7 @@ pub enum AppAction {
     Redraw,
     Close,
     OpenTextFile(String),
+    OpenExeFile(String),
     LaunchApp(&'static str),
 }
 
@@ -143,14 +144,14 @@ impl ManagedWindow {
     }
 
     pub fn close_btn_rect(&self) -> Rect {
-        Rect::new(self.rect.right() - 36, self.rect.y + 4, 30, 26)
+        Rect::new(self.rect.right() - 28, self.rect.y + 9, 16, 16)
     }
 
     pub fn max_btn_rect(&self) -> Rect {
-        Rect::new(self.rect.right() - 68, self.rect.y + 4, 30, 26)
+        Rect::new(self.rect.right() - 52, self.rect.y + 9, 16, 16)
     }
 
     pub fn min_btn_rect(&self) -> Rect {
-        Rect::new(self.rect.right() - 100, self.rect.y + 4, 30, 26)
+        Rect::new(self.rect.right() - 76, self.rect.y + 9, 16, 16)
     }
 }

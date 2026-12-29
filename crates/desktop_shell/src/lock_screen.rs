@@ -54,7 +54,7 @@ impl LockScreen {
         let card = Rect::new(cx, cy, cw, ch);
         fb.draw_soft_shadow(card, 18);
         fb.draw_acrylic_rect(card, 18, Color::argb(190, 22, 26, 40));
-        fb.draw_rect_outline(card, theme::PRISM_RIM);
+        fb.draw_rounded_outline(card, 18, theme::PRISM_RIM);
 
         // User Avatar Circle
         let av = Rect::new(cx + cw / 2 - 34, cy + 24, 68, 68);

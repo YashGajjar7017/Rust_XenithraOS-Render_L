@@ -221,29 +221,72 @@ impl DoubleBufferedFb {
         }
     }
 
-    /// Acrylic / glassmorphism approximation: 3x3 integer box blur on the backbuffer
-    /// followed by a translucent tint overlay. No floating-point operations.
+    /// Draws a true rounded-corner 1px outline using integer distance checks.
+    pub fn draw_rounded_outline(&mut self, r: Rect, radius: i32, color: Color) {
+        if radius <= 0 || r.w <= 2 || r.h <= 2 {
+            self.draw_rect_outline(r, color);
+            return;
+        }
+        let rad = radius.min(r.w / 2).min(r.h / 2);
+        let r_outer = rad * rad;
+        let r_inner = (rad - 1) * (rad - 1);
+
+        // Straight edges between corners
+        self.fill_rect(Rect::new(r.x + rad, r.y, r.w - 2 * rad, 1), color);
+        self.fill_rect(Rect::new(r.x + rad, r.bottom() - 1, r.w - 2 * rad, 1), color);
+        self.fill_rect(Rect::new(r.x, r.y + rad, 1, r.h - 2 * rad), color);
+        self.fill_rect(Rect::new(r.right() - 1, r.y + rad, 1, r.h - 2 * rad), color);
+
+        for dy in 0..rad {
+            for dx in 0..rad {
+                let cx = rad - dx - 1;
+                let cy = rad - dy - 1;
+                let d2 = cx * cx + cy * cy;
+                if d2 <= r_outer && d2 >= r_inner {
+                    self.put_pixel(r.x + dx, r.y + dy, color);
+                    self.put_pixel(r.right() - 1 - dx, r.y + dy, color);
+                    self.put_pixel(r.x + dx, r.bottom() - 1 - dy, color);
+                    self.put_pixel(r.right() - 1 - dx, r.bottom() - 1 - dy, color);
+                }
+            }
+        }
+    }
+
+    /// Acrylic / Apple Liquid Glass approximation: 2D 5-tap integer frosted blur
+    /// on the backbuffer followed by a rounded translucent tint overlay.
     pub fn draw_acrylic_rect(&mut self, r: Rect, radius: i32, tint: Color) {
-        let screen = Rect::new(1, 1, self.width as i32 - 2, self.height as i32 - 2);
+        let screen = Rect::new(2, 2, self.width as i32 - 4, self.height as i32 - 4);
         if let Some(c) = r.intersect(screen) {
-            // Single-pass 3x3 horizontal+vertical average into a temporary row strip.
             let mut row_tmp = vec![0u32; c.w as usize];
             for y in c.y..c.bottom() {
-                let row_base = (y as usize) * self.width;
+                let row_up = ((y - 2) as usize) * self.width;
+                let row_mid = (y as usize) * self.width;
+                let row_dn = ((y + 2) as usize) * self.width;
                 for i in 0..c.w as usize {
                     let x = c.x as usize + i;
-                    let p0 = self.back_buffer[row_base + x - 1];
-                    let p1 = self.back_buffer[row_base + x];
-                    let p2 = self.back_buffer[row_base + x + 1];
-                    let r_sum = ((p0 >> 16) & 0xFF) + ((p1 >> 16) & 0xFF) + ((p2 >> 16) & 0xFF);
-                    let g_sum = ((p0 >> 8) & 0xFF) + ((p1 >> 8) & 0xFF) + ((p2 >> 8) & 0xFF);
-                    let b_sum = (p0 & 0xFF) + (p1 & 0xFF) + (p2 & 0xFF);
+                    let p0 = self.back_buffer[row_mid + x - 2];
+                    let p1 = self.back_buffer[row_mid + x + 2];
+                    let p2 = self.back_buffer[row_up + x];
+                    let p3 = self.back_buffer[row_dn + x];
+                    let p4 = self.back_buffer[row_mid + x];
+                    let r_sum = ((p0 >> 16) & 0xFF)
+                        + ((p1 >> 16) & 0xFF)
+                        + ((p2 >> 16) & 0xFF)
+                        + ((p3 >> 16) & 0xFF)
+                        + ((p4 >> 16) & 0xFF);
+                    let g_sum = ((p0 >> 8) & 0xFF)
+                        + ((p1 >> 8) & 0xFF)
+                        + ((p2 >> 8) & 0xFF)
+                        + ((p3 >> 8) & 0xFF)
+                        + ((p4 >> 8) & 0xFF);
+                    let b_sum =
+                        (p0 & 0xFF) + (p1 & 0xFF) + (p2 & 0xFF) + (p3 & 0xFF) + (p4 & 0xFF);
                     row_tmp[i] = 0xFF00_0000
-                        | ((r_sum / 3) << 16)
-                        | ((g_sum / 3) << 8)
-                        | (b_sum / 3);
+                        | ((r_sum / 5) << 16)
+                        | ((g_sum / 5) << 8)
+                        | (b_sum / 5);
                 }
-                self.back_buffer[row_base + c.x as usize..row_base + c.x as usize + c.w as usize]
+                self.back_buffer[row_mid + c.x as usize..row_mid + c.x as usize + c.w as usize]
                     .copy_from_slice(&row_tmp);
             }
         }

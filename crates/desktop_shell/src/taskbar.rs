@@ -16,7 +16,12 @@ struct AppCatalogEntry {
     accent: Color,
 }
 
-const CATALOG: [AppCatalogEntry; 5] = [
+const CATALOG: [AppCatalogEntry; 6] = [
+    AppCatalogEntry {
+        id: "browser",
+        name: "Browser",
+        accent: Color::rgb(66, 165, 245),
+    },
     AppCatalogEntry {
         id: "explorer",
         name: "File Explorer",
@@ -139,7 +144,7 @@ impl ShellOverlay for TaskbarShell {
         let dock = Self::dock_rect(sw, sh, total_items);
         fb.draw_soft_shadow(dock, 16);
         fb.draw_acrylic_rect(dock, 16, theme::PRISM_DOCK_GLASS);
-        fb.draw_rect_outline(dock, theme::PRISM_RIM);
+        fb.draw_rounded_outline(dock, 16, theme::PRISM_RIM);
 
         let mut bx = dock.x + 12;
         let by = dock.y + 7;
@@ -206,7 +211,7 @@ impl ShellOverlay for TaskbarShell {
             let menu = Self::start_menu_rect(sw, sh);
             fb.draw_soft_shadow(menu, 14);
             fb.draw_acrylic_rect(menu, 14, theme::START_MENU_GLASS);
-            fb.draw_rect_outline(menu, theme::PRISM_RIM);
+            fb.draw_rounded_outline(menu, 14, theme::PRISM_RIM);
 
             let search_r = Rect::new(menu.x + 20, menu.y + 18, menu.w - 40, 32);
             fb.fill_rounded_rect(search_r, 8, Color::rgb(18, 20, 28));
@@ -241,7 +246,7 @@ impl ShellOverlay for TaskbarShell {
             let pmenu = Self::power_menu_rect(sw, sh);
             fb.draw_soft_shadow(pmenu, 10);
             fb.draw_acrylic_rect(pmenu, 10, theme::START_MENU_GLASS);
-            fb.draw_rect_outline(pmenu, theme::PRISM_RIM);
+            fb.draw_rounded_outline(pmenu, 10, theme::PRISM_RIM);
             let items = [
                 (0, "Sleep", Color::rgb(64, 132, 220)),
                 (1, "Restart", Color::rgb(214, 148, 52)),

@@ -103,24 +103,24 @@ impl WindowManager {
         let wallpaper = Self::generate_wallpaper(screen_w as usize, screen_h as usize);
         let desktop_icons = vec![
             DesktopIcon {
+                label: "Browser",
+                app_id: "browser",
+                rect: Rect::new(24, 42, 76, 76),
+                accent: Color::rgb(66, 165, 245),
+                selected: false,
+            },
+            DesktopIcon {
                 label: "Explorer",
                 app_id: "explorer",
-                rect: Rect::new(24, 42, 76, 76),
+                rect: Rect::new(24, 132, 76, 76),
                 accent: Color::rgb(250, 198, 72),
                 selected: false,
             },
             DesktopIcon {
                 label: "AI Monitor",
                 app_id: "monitor",
-                rect: Rect::new(24, 132, 76, 76),
-                accent: theme::WEB3_CYAN,
-                selected: false,
-            },
-            DesktopIcon {
-                label: "Notepad",
-                app_id: "notepad",
                 rect: Rect::new(24, 222, 76, 76),
-                accent: Color::rgb(138, 180, 248),
+                accent: theme::WEB3_CYAN,
                 selected: false,
             },
             DesktopIcon {
@@ -587,10 +587,10 @@ impl WindowManager {
         for icon in &self.desktop_icons {
             let hovered = icon.rect.contains(self.cursor_x, self.cursor_y);
             if icon.selected {
-                fb.fill_rounded_rect(icon.rect, 8, Color::argb(95, 255, 255, 255));
-                fb.draw_rect_outline(icon.rect, Color::argb(180, 130, 190, 255));
+                fb.fill_rounded_rect(icon.rect, 12, Color::argb(95, 255, 255, 255));
+                fb.draw_rounded_outline(icon.rect, 12, Color::argb(180, 130, 190, 255));
             } else if hovered {
-                fb.fill_rounded_rect(icon.rect, 8, Color::argb(45, 255, 255, 255));
+                fb.fill_rounded_rect(icon.rect, 12, Color::argb(45, 255, 255, 255));
             }
             // Layered app badge icon
             let badge = Rect::new(icon.rect.x + 20, icon.rect.y + 10, 36, 36);
@@ -632,40 +632,38 @@ impl WindowManager {
                 1,
             );
 
-            // Window caption buttons (_, [], X) with hover feedback
+            // Sleek macOS / Prism circular window controls
             let min_r = w.min_btn_rect();
             let max_r = w.max_btn_rect();
             let cls_r = w.close_btn_rect();
-            let min_bg = if min_r.contains(self.cursor_x, self.cursor_y) {
-                Color::argb(85, 255, 255, 255)
+            let min_col = if min_r.contains(self.cursor_x, self.cursor_y) {
+                Color::rgb(255, 205, 68)
             } else {
-                Color::argb(35, 255, 255, 255)
+                Color::rgb(235, 178, 46)
             };
-            let max_bg = if max_r.contains(self.cursor_x, self.cursor_y) {
-                Color::argb(85, 255, 255, 255)
+            let max_col = if max_r.contains(self.cursor_x, self.cursor_y) {
+                Color::rgb(72, 224, 112)
             } else {
-                Color::argb(35, 255, 255, 255)
+                Color::rgb(48, 196, 86)
             };
-            let cls_bg = if cls_r.contains(self.cursor_x, self.cursor_y) {
-                theme::CLOSE_HOVER
+            let cls_col = if cls_r.contains(self.cursor_x, self.cursor_y) {
+                Color::rgb(255, 98, 92)
             } else {
-                theme::CLOSE_HOVER.with_alpha(165)
+                Color::rgb(235, 76, 70)
             };
-            fb.fill_rounded_rect(min_r, 5, min_bg);
-            fb.fill_rounded_rect(max_r, 5, max_bg);
-            fb.fill_rounded_rect(cls_r, 5, cls_bg);
-            fb.draw_text(min_r.x + 11, min_r.y + 9, "-", theme::TEXT_PRIMARY, 1);
-            fb.draw_text(max_r.x + 11, max_r.y + 9, "+", theme::TEXT_PRIMARY, 1);
-            fb.draw_text(cls_r.x + 11, cls_r.y + 9, "X", theme::TEXT_PRIMARY, 1);
+            fb.fill_rounded_rect(min_r, 8, min_col);
+            fb.fill_rounded_rect(max_r, 8, max_col);
+            fb.fill_rounded_rect(cls_r, 8, cls_col);
 
             let border = if focused {
                 theme::WINDOW_BORDER_FOCUSED
             } else {
                 theme::WINDOW_BORDER_UNFOCUSED
             };
-            fb.draw_rect_outline(w.rect, border);
-            fb.draw_rect_outline(
+            fb.draw_rounded_outline(w.rect, WINDOW_CORNER_RADIUS, border);
+            fb.draw_rounded_outline(
                 Rect::new(w.rect.x + 1, w.rect.y + 1, w.rect.w - 2, w.rect.h - 2),
+                WINDOW_CORNER_RADIUS - 1,
                 theme::SPECULAR_RIM,
             );
 

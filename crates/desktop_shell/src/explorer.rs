@@ -126,7 +126,7 @@ impl WindowApp for FileExplorerApp {
         // Sidebar Quick Access (x: 0..120, y: 68..h-22)
         canvas.fill_rect(0, 68, 120, h - 90, Color::rgb(28, 30, 36));
         canvas.draw_text(10, 78, "Quick Access", theme::TEXT_SECONDARY, 1);
-        let quick = ["/", "/Desktop", "/Documents", "/System"];
+        let quick = ["/", "/Desktop", "/Documents", "/Programs", "/System"];
         for (i, q) in quick.iter().enumerate() {
             let y = 100 + (i as i32) * 26;
             if *q == self.current_path {
@@ -286,7 +286,7 @@ impl WindowApp for FileExplorerApp {
 
                 // Quick Access sidebar
                 if m.x < 120 && m.y >= 96 {
-                    let quick = ["/", "/Desktop", "/Documents", "/System"];
+                    let quick = ["/", "/Desktop", "/Documents", "/Programs", "/System"];
                     let idx = ((m.y - 96) / 26) as usize;
                     if let Some(path) = quick.get(idx) {
                         self.navigate_to(path);
@@ -310,6 +310,8 @@ impl WindowApp for FileExplorerApp {
                                 let full = self.join_path(&entry.name);
                                 if entry.is_dir {
                                     self.navigate_to(&full);
+                                } else if entry.name.ends_with(".exe") {
+                                    return AppAction::OpenExeFile(full);
                                 } else {
                                     return AppAction::OpenTextFile(full);
                                 }

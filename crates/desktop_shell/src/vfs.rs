@@ -54,8 +54,19 @@ impl RamFs {
             VfsNode::File(String::from("[PLACEHOLDER: Quantized Q8.8 Policy Weights]")),
         );
 
+        let mut programs = BTreeMap::new();
+        programs.insert(
+            String::from("calc.exe"),
+            VfsNode::File(String::from("MZ PE32+ Xenithra Calculator Sandbox")),
+        );
+        programs.insert(
+            String::from("hello_win32.exe"),
+            VfsNode::File(String::from("MZ PE32+ Hello Win32 GUI Preview")),
+        );
+
         root_map.insert(String::from("Desktop"), VfsNode::Dir(desktop));
         root_map.insert(String::from("Documents"), VfsNode::Dir(docs));
+        root_map.insert(String::from("Programs"), VfsNode::Dir(programs));
         root_map.insert(String::from("System"), VfsNode::Dir(sys));
 
         Self {
