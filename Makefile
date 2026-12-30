@@ -34,6 +34,7 @@ iso: build limine
 	cp $(KERNEL_BIN) $(ISO_DIR)/boot/kernel.elf
 	cp limine.conf $(ISO_DIR)/boot/limine/limine.conf
 	if [ -d "desktop-prism-ui/dist" ]; then cp -r desktop-prism-ui/dist/* $(ISO_DIR)/ui/; fi
+	if [ -f "build/assets/wallpaper.raw" ]; then cp build/assets/wallpaper.raw $(ISO_DIR)/ui/wallpaper.raw; fi
 	cp scripts/bridge_server.mjs $(ISO_DIR)/runtime/
 	cp desktop-prism-ui/electron/main.cjs $(ISO_DIR)/runtime/
 	cp desktop-prism-ui/package.json $(ISO_DIR)/runtime/

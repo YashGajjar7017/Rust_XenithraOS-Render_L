@@ -216,6 +216,20 @@ impl WindowManager {
         &self.wallpaper
     }
 
+    pub fn set_wallpaper_raw(&mut self, raw_bytes: &[u8]) {
+        let max_px = self.wallpaper.len().min(raw_bytes.len() / 4);
+        for i in 0..max_px {
+            let off = i * 4;
+            self.wallpaper[i] = u32::from_le_bytes([
+                raw_bytes[off],
+                raw_bytes[off + 1],
+                raw_bytes[off + 2],
+                raw_bytes[off + 3],
+            ]);
+        }
+        self.needs_redraw = true;
+    }
+
     /// Dynamically adds a desktop icon (e.g. when a package is installed via VulenRT).
     pub fn ensure_desktop_icon(&mut self, label: &'static str, app_id: &'static str, accent: Color) {
         if self.desktop_icons.iter().any(|i| i.label == label) {

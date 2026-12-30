@@ -26,6 +26,7 @@ enum AppKind {
     EditorIsland,
 }
 
+#[allow(dead_code)]
 struct NativeWindow {
     id: u32,
     kind: AppKind,

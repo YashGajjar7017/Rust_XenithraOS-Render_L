@@ -1,5 +1,5 @@
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicU8, Ordering};
-use spin::Mutex;
+use core::cell::UnsafeCell;
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 
 use compositor::input::{InputEvent, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
@@ -12,41 +12,54 @@ const PS2_CMD: u16 = 0x64;
 
 const DOUBLE_CLICK_TICKS: u64 = 400; // 400 ms at 1000 Hz PIT
 
-/// Fixed-capacity ring queue of decoded input events consumed by the compositor.
-struct InputQueue {
-    buf: [Option<InputEvent>; 128],
-    head: usize,
-    tail: usize,
+/// Lock-free SPSC ring queue (safe between IRQ1/IRQ12 producer and main-loop consumer).
+struct LockFreeInputQueue<const N: usize> {
+    head: AtomicUsize,
+    tail: AtomicUsize,
+    buf: UnsafeCell<[Option<InputEvent>; N]>,
 }
 
-impl InputQueue {
+// SAFETY: Single producer (IRQs / masked poll) writes `head`, single consumer (`pop_event`) writes `tail`.
+unsafe impl<const N: usize> Sync for LockFreeInputQueue<N> {}
+
+impl<const N: usize> LockFreeInputQueue<N> {
     const fn new() -> Self {
         Self {
-            buf: [None; 128],
-            head: 0,
-            tail: 0,
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+            buf: UnsafeCell::new([None; N]),
         }
     }
 
-    fn push(&mut self, ev: InputEvent) {
-        let next = (self.head + 1) % self.buf.len();
-        if next != self.tail {
-            self.buf[self.head] = Some(ev);
-            self.head = next;
+    fn push(&self, ev: InputEvent) {
+        let head = self.head.load(Ordering::Relaxed);
+        let tail = self.tail.load(Ordering::Acquire);
+        if head.wrapping_sub(tail) >= N {
+            return;
         }
+        let idx = head & (N - 1);
+        // SAFETY: `idx` is exclusively owned by producer until `head` is stored.
+        unsafe {
+            (*self.buf.get())[idx] = Some(ev);
+        }
+        self.head.store(head.wrapping_add(1), Ordering::Release);
     }
 
-    fn pop(&mut self) -> Option<InputEvent> {
-        if self.tail == self.head {
+    fn pop(&self) -> Option<InputEvent> {
+        let tail = self.tail.load(Ordering::Relaxed);
+        let head = self.head.load(Ordering::Acquire);
+        if tail == head {
             return None;
         }
-        let ev = self.buf[self.tail].take();
-        self.tail = (self.tail + 1) % self.buf.len();
+        let idx = tail & (N - 1);
+        // SAFETY: `idx` is exclusively owned by consumer until `tail` is stored.
+        let ev = unsafe { (*self.buf.get())[idx].take() };
+        self.tail.store(tail.wrapping_add(1), Ordering::Release);
         ev
     }
 }
 
-static INPUT_QUEUE: Mutex<InputQueue> = Mutex::new(InputQueue::new());
+static INPUT_QUEUE: LockFreeInputQueue<256> = LockFreeInputQueue::new();
 
 static SHIFT_DOWN: AtomicBool = AtomicBool::new(false);
 static CTRL_DOWN: AtomicBool = AtomicBool::new(false);
@@ -58,10 +71,10 @@ static SCREEN_W: AtomicI32 = AtomicI32::new(1280);
 static SCREEN_H: AtomicI32 = AtomicI32::new(800);
 
 static MOUSE_CYCLE: AtomicU8 = AtomicU8::new(0);
-static MOUSE_PKT: Mutex<[u8; 4]> = Mutex::new([0; 4]);
+static LAST_MOUSE_TICK: AtomicU64 = AtomicU64::new(0);
+static MOUSE_PKT: [AtomicU8; 3] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
 static PREV_BUTTONS: AtomicU8 = AtomicU8::new(0);
 static LAST_LEFT_DOWN_TICK: AtomicU64 = AtomicU64::new(0);
-static INTELLIMOUSE_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn wait_write() {
     for _ in 0..4_096 {
@@ -77,6 +90,18 @@ fn wait_read() {
         // SAFETY: Polling PS/2 controller status register 0x64.
         if unsafe { (inb(PS2_STATUS) & 0x01) != 0 } {
             return;
+        }
+    }
+}
+
+fn drain_output_buffer() {
+    for _ in 0..64 {
+        // SAFETY: Drain any stale bytes from i8042 output buffer before init.
+        unsafe {
+            if (inb(PS2_STATUS) & 0x01) == 0 {
+                break;
+            }
+            let _ = inb(PS2_DATA);
         }
     }
 }
@@ -97,53 +122,79 @@ pub fn init(screen_w: i32, screen_h: i32) {
     MOUSE_X.store(screen_w / 2, Ordering::Relaxed);
     MOUSE_Y.store(screen_h / 2, Ordering::Relaxed);
 
-    // SAFETY: Standard i8042 PS/2 controller & auxiliary mouse initialization.
+    // SAFETY: Standard i8042 PS/2 controller & 3-byte PS/2 mouse initialization.
     unsafe {
-        wait_write();
-        outb(PS2_CMD, 0xA8); // Enable auxiliary mouse device
+        drain_output_buffer();
 
+        wait_write();
+        outb(PS2_CMD, 0xAE); // Enable primary PS/2 keyboard port
+        wait_write();
+        outb(PS2_CMD, 0xA8); // Enable auxiliary PS/2 mouse port
+
+        drain_output_buffer();
         wait_write();
         outb(PS2_CMD, 0x20); // Read controller config byte
         wait_read();
         let mut status = inb(PS2_DATA);
         status |= 0x03; // Enable IRQ1 (keyboard) & IRQ12 (mouse)
-        status &= !0x20; // Enable mouse clock
+        status &= !0x30; // Enable both keyboard & mouse clocks
         wait_write();
         outb(PS2_CMD, 0x60);
         wait_write();
         outb(PS2_DATA, status);
 
-        // Reset defaults & enable mouse streaming
+        // Reset defaults & enable standard 3-byte mouse streaming
         mouse_write(0xF6);
         wait_read();
         let _ = inb(PS2_DATA);
 
-        // Attempt IntelliMouse scroll-wheel magic sequence (sample rates 200, 100, 80)
-        for rate in [200u8, 100, 80] {
-            mouse_write(0xF3);
-            wait_read();
-            let _ = inb(PS2_DATA);
-            mouse_write(rate);
-            wait_read();
-            let _ = inb(PS2_DATA);
-        }
-        mouse_write(0xF2); // Get device ID
-        wait_read();
-        let _ack = inb(PS2_DATA);
-        wait_read();
-        let dev_id = inb(PS2_DATA);
-        if dev_id == 3 || dev_id == 4 {
-            INTELLIMOUSE_ENABLED.store(true, Ordering::Relaxed);
-        }
-
         mouse_write(0xF4); // Enable data reporting
         wait_read();
         let _ = inb(PS2_DATA);
+
+        drain_output_buffer();
+    }
+}
+
+/// Polling fallback + VirtualBox focus-switch packet resync watchdog.
+pub fn poll_pending() {
+    let now = TICK_COUNT.load(Ordering::Relaxed);
+    if MOUSE_CYCLE.load(Ordering::Relaxed) != 0
+        && now.saturating_sub(LAST_MOUSE_TICK.load(Ordering::Relaxed)) > 250
+    {
+        MOUSE_CYCLE.store(0, Ordering::Relaxed);
+    }
+    // Ensure PIC IRQ0/IRQ1/IRQ12 remain unmasked after VM focus switches.
+    unsafe {
+        outb(0x21, 0b1111_1000);
+        outb(0xA1, 0b1110_1111);
+    }
+    for _ in 0..16 {
+        // SAFETY: Reading i8042 status & data ports with interrupts briefly disabled.
+        let (has_data, is_mouse, byte) = unsafe {
+            core::arch::asm!("cli", options(nomem, nostack));
+            let st = inb(PS2_STATUS);
+            let res = if (st & 0x01) != 0 {
+                (true, (st & 0x20) != 0, inb(PS2_DATA))
+            } else {
+                (false, false, 0)
+            };
+            core::arch::asm!("sti", options(nomem, nostack));
+            res
+        };
+        if !has_data {
+            break;
+        }
+        if is_mouse {
+            on_mouse_byte(byte);
+        } else {
+            on_keyboard_scancode(byte);
+        }
     }
 }
 
 pub fn pop_event() -> Option<InputEvent> {
-    INPUT_QUEUE.lock().pop()
+    INPUT_QUEUE.pop()
 }
 
 pub fn on_keyboard_scancode(scancode: u8) {
@@ -167,7 +218,7 @@ pub fn on_keyboard_scancode(scancode: u8) {
 
     let shift = SHIFT_DOWN.load(Ordering::Relaxed);
     let ascii = scancode_to_ascii(code, shift);
-    let ev = InputEvent::Key(KeyEvent {
+    INPUT_QUEUE.push(InputEvent::Key(KeyEvent {
         scancode: code,
         ascii,
         pressed: !released,
@@ -176,32 +227,31 @@ pub fn on_keyboard_scancode(scancode: u8) {
             ctrl: CTRL_DOWN.load(Ordering::Relaxed),
             alt: ALT_DOWN.load(Ordering::Relaxed),
         },
-    });
-    INPUT_QUEUE.lock().push(ev);
+    }));
 }
 
 pub fn on_mouse_byte(byte: u8) {
+    let now_tick = TICK_COUNT.load(Ordering::Relaxed);
+    let last_tick = LAST_MOUSE_TICK.swap(now_tick, Ordering::Relaxed);
+    if now_tick.saturating_sub(last_tick) > 250 {
+        MOUSE_CYCLE.store(0, Ordering::Relaxed);
+    }
     let cycle = MOUSE_CYCLE.load(Ordering::Relaxed);
-    let pkt_len = if INTELLIMOUSE_ENABLED.load(Ordering::Relaxed) { 4 } else { 3 };
-
-    let mut pkt = MOUSE_PKT.lock();
     if cycle == 0 && (byte & 0x08) == 0 {
-        // Out-of-sync packet byte; discard until bit 3 is set.
+        // Out-of-sync packet byte; wait for byte 0 with always-1 bit 3 set.
         return;
     }
-    pkt[cycle as usize] = byte;
+    MOUSE_PKT[cycle as usize].store(byte, Ordering::Relaxed);
     let next_cycle = cycle + 1;
-    if next_cycle < pkt_len {
+    if next_cycle < 3 {
         MOUSE_CYCLE.store(next_cycle, Ordering::Relaxed);
         return;
     }
     MOUSE_CYCLE.store(0, Ordering::Relaxed);
 
-    let flags = pkt[0];
-    let dx = pkt[1] as i8 as i32;
-    let dy = pkt[2] as i8 as i32;
-    let dz = if pkt_len == 4 { pkt[3] as i8 } else { 0 };
-    drop(pkt);
+    let flags = MOUSE_PKT[0].load(Ordering::Relaxed);
+    let dx = MOUSE_PKT[1].load(Ordering::Relaxed) as i8 as i32;
+    let dy = MOUSE_PKT[2].load(Ordering::Relaxed) as i8 as i32;
 
     let sw = SCREEN_W.load(Ordering::Relaxed);
     let sh = SCREEN_H.load(Ordering::Relaxed);
@@ -212,17 +262,15 @@ pub fn on_mouse_byte(byte: u8) {
 
     let buttons = flags & 0x07;
     let prev = PREV_BUTTONS.swap(buttons, Ordering::Relaxed);
-    let mut q = INPUT_QUEUE.lock();
 
     if dx != 0 || dy != 0 {
-        q.push(InputEvent::Mouse(MouseEvent {
+        INPUT_QUEUE.push(InputEvent::Mouse(MouseEvent {
             x: nx,
             y: ny,
             kind: MouseEventKind::Move,
         }));
     }
 
-    // Left button transitions + double-click detection
     if (buttons & 1) != (prev & 1) {
         if (buttons & 1) != 0 {
             let now = TICK_COUNT.load(Ordering::Relaxed);
@@ -232,9 +280,9 @@ pub fn on_mouse_byte(byte: u8) {
             } else {
                 MouseEventKind::ButtonDown(MouseButton::Left)
             };
-            q.push(InputEvent::Mouse(MouseEvent { x: nx, y: ny, kind }));
+            INPUT_QUEUE.push(InputEvent::Mouse(MouseEvent { x: nx, y: ny, kind }));
         } else {
-            q.push(InputEvent::Mouse(MouseEvent {
+            INPUT_QUEUE.push(InputEvent::Mouse(MouseEvent {
                 x: nx,
                 y: ny,
                 kind: MouseEventKind::ButtonUp(MouseButton::Left),
@@ -248,15 +296,7 @@ pub fn on_mouse_byte(byte: u8) {
         } else {
             MouseEventKind::ButtonUp(MouseButton::Right)
         };
-        q.push(InputEvent::Mouse(MouseEvent { x: nx, y: ny, kind }));
-    }
-
-    if dz != 0 {
-        q.push(InputEvent::Mouse(MouseEvent {
-            x: nx,
-            y: ny,
-            kind: MouseEventKind::Scroll(dz),
-        }));
+        INPUT_QUEUE.push(InputEvent::Mouse(MouseEvent { x: nx, y: ny, kind }));
     }
 }
 

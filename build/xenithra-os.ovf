@@ -7,11 +7,11 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xmlns:vbox="http://www.virtualbox.org/ovf/machine">
   <References>
-    <File ovf:href="xenithra-os-disk001.vmdk" ovf:id="file1" ovf:size="1139200"/>
+    <File ovf:href="xenithra-os-disk001.vmdk" ovf:id="file1" ovf:size="3001856"/>
   </References>
   <DiskSection>
     <Info>Virtual disk information</Info>
-    <Disk ovf:capacity="38338560" ovf:capacityAllocationUnits="byte" ovf:diskId="vmdisk1" ovf:fileRef="file1" ovf:format="http://www.vmware.com/interfaces/specifications/vmdk.html#streamOptimized"/>
+    <Disk ovf:capacity="42467328" ovf:capacityAllocationUnits="byte" ovf:diskId="vmdisk1" ovf:fileRef="file1" ovf:format="http://www.vmware.com/interfaces/specifications/vmdk.html#streamOptimized"/>
   </DiskSection>
   <VirtualSystem ovf:id="XenithraOS">
     <Info>XenithraOS x86_64</Info>

@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct DirEntry {
     pub name: String,
@@ -13,6 +14,7 @@ pub struct DirEntry {
     pub size: usize,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProcEntry {
     pub pid: u32,
@@ -22,6 +24,7 @@ pub struct ProcEntry {
     pub cpu_pct: u8,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct SvcEntry {
     pub name: String,
@@ -29,6 +32,7 @@ pub struct SvcEntry {
     pub restarts: u32,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub struct AiStatus {
     pub exclusive_ai_mode: bool,
@@ -75,6 +79,7 @@ impl IpcBridgeClient {
         }
     }
 
+    #[allow(dead_code)]
     pub fn is_connected(&self) -> bool {
         self.stream.lock().unwrap().is_some()
     }

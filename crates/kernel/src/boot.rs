@@ -210,6 +210,24 @@ pub fn ui_module_info() -> Option<(u64, u64)> {
     }
 }
 
+pub fn wallpaper_module_bytes() -> Option<&'static [u8]> {
+    // SAFETY: Volatile read on Limine `MODULE_REQUEST` finds the 1280x800x4 nature wallpaper.
+    unsafe {
+        let resp_ptr = core::ptr::read_volatile(core::ptr::addr_of!(MODULE_REQUEST.response));
+        let resp = NonNull::new(resp_ptr as *mut ModuleResponse)?.as_ref();
+        for i in 0..resp.module_count as usize {
+            let file_ptr = core::ptr::read_volatile(resp.modules.add(i));
+            if let Some(f) = NonNull::new(file_ptr as *mut LimineFile) {
+                let file = f.as_ref();
+                if file.size >= 1280 * 800 * 4 && !file.address.is_null() {
+                    return Some(core::slice::from_raw_parts(file.address, file.size as usize));
+                }
+            }
+        }
+        None
+    }
+}
+
 #[repr(C)]
 pub struct ExecutableCmdlineResponse {
     pub revision: u64,

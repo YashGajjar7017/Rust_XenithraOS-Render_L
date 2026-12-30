@@ -245,6 +245,10 @@ pub extern "C" fn _start() -> ! {
     };
 
     let mut wm = WindowManager::new(width as i32, height as i32);
+    if let Some(raw_wp) = boot::wallpaper_module_bytes() {
+        wm.set_wallpaper_raw(raw_wp);
+        serial_println!("[Limine] Loaded 1280x800 nature wallpaper ({} bytes)", raw_wp.len());
+    }
     let mut shell = TaskbarShell::new();
     let mut lock_screen = LockScreen::new();
 
@@ -274,9 +278,13 @@ pub extern "C" fn _start() -> ! {
     let mut last_frame_tsc = rdtsc();
 
     loop {
-        // Poll COM2 (`ui_bridge`) for incoming JSON-RPC commands from TypeScript Prism UI.
+        drivers::ps2::poll_pending();
+        // Poll COM2 (`ui_bridge`) with a strict 64-byte cap so it never starves UI input.
         let bridge_ticks = TICK_COUNT.load(Ordering::Relaxed);
-        while let Some(b) = serial::SERIAL2_BRIDGE.lock().try_read_byte() {
+        for _ in 0..64 {
+            let Some(b) = serial::SERIAL2_BRIDGE.lock().try_read_byte() else {
+                break;
+            };
             services::ui_bridge::feed_rx_byte(b, bridge_ticks, |resp_line| {
                 serial::SERIAL2_BRIDGE.lock().write_line(resp_line);
             });

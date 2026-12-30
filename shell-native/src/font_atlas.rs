@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use fontdue::{Font, FontSettings};
 
+#[allow(dead_code)]
 pub struct GlyphMetrics {
     pub uv_x: f32,
     pub uv_y: f32,
@@ -15,6 +16,7 @@ pub struct GlyphMetrics {
 /// Anti-aliased TrueType glyph atlas backed by `fontdue`.
 /// Loads system DejaVu/Ubuntu/Liberation Sans if present, or falls back to
 /// clean procedural spacing metrics when no TTF file is present.
+#[allow(dead_code)]
 pub struct GlyphAtlas {
     pub width: u32,
     pub height: u32,

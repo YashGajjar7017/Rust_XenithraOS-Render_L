@@ -41,12 +41,14 @@ impl SerialPort {
     }
 
     pub fn try_read_byte(&self) -> Option<u8> {
-        // SAFETY: Reading Line Status Register (port + 5) bit 0 (Data Ready).
+        // SAFETY: Reading Line Status Register (port + 5). `0xFF` means no UART hardware
+        // is attached on this port (e.g. COM2 absent in VirtualBox), so return None.
         unsafe {
-            if (inb(self.port + 5) & 0x01) != 0 {
-                Some(inb(self.port))
-            } else {
+            let lsr = inb(self.port + 5);
+            if lsr == 0xFF || (lsr & 0x01) == 0 {
                 None
+            } else {
+                Some(inb(self.port))
             }
         }
     }
