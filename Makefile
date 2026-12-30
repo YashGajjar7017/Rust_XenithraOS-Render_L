@@ -30,10 +30,13 @@ limine:
 
 iso: build limine
 	rm -rf $(ISO_DIR)
-	mkdir -p $(ISO_DIR)/boot/limine $(ISO_DIR)/EFI/BOOT $(ISO_DIR)/ui
+	mkdir -p $(ISO_DIR)/boot/limine $(ISO_DIR)/EFI/BOOT $(ISO_DIR)/ui $(ISO_DIR)/runtime
 	cp $(KERNEL_BIN) $(ISO_DIR)/boot/kernel.elf
 	cp limine.conf $(ISO_DIR)/boot/limine/limine.conf
 	if [ -d "desktop-prism-ui/dist" ]; then cp -r desktop-prism-ui/dist/* $(ISO_DIR)/ui/; fi
+	cp scripts/bridge_server.mjs $(ISO_DIR)/runtime/
+	cp desktop-prism-ui/electron/main.cjs $(ISO_DIR)/runtime/
+	cp desktop-prism-ui/package.json $(ISO_DIR)/runtime/
 	cp $(LIMINE_DIR)/limine-bios.sys $(ISO_DIR)/boot/limine/
 	cp $(LIMINE_DIR)/limine-bios-cd.bin $(ISO_DIR)/boot/limine/
 	cp $(LIMINE_DIR)/limine-uefi-cd.bin $(ISO_DIR)/boot/limine/

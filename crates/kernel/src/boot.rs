@@ -210,6 +210,54 @@ pub fn ui_module_info() -> Option<(u64, u64)> {
     }
 }
 
+#[repr(C)]
+pub struct ExecutableCmdlineResponse {
+    pub revision: u64,
+    pub cmdline: *const u8,
+}
+
+#[repr(C)]
+pub struct ExecutableCmdlineRequest {
+    pub id: [u64; 4],
+    pub revision: u64,
+    pub response: *const ExecutableCmdlineResponse,
+}
+
+unsafe impl Sync for ExecutableCmdlineRequest {}
+
+#[used]
+#[link_section = ".limine_requests"]
+pub static CMDLINE_REQUEST: ExecutableCmdlineRequest = ExecutableCmdlineRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x4b161536e598651e,
+        0xb390ad4a2f1f303a,
+    ],
+    revision: 0,
+    response: core::ptr::null(),
+};
+
+pub fn boot_cmdline() -> &'static str {
+    // SAFETY: Volatile read prevents LLVM from constant-folding `CMDLINE_REQUEST.response`.
+    unsafe {
+        let resp_ptr = core::ptr::read_volatile(core::ptr::addr_of!(CMDLINE_REQUEST.response));
+        let Some(resp) = NonNull::new(resp_ptr as *mut ExecutableCmdlineResponse) else {
+            return "mode=gui";
+        };
+        let cstr_ptr = resp.as_ref().cmdline;
+        if cstr_ptr.is_null() {
+            return "mode=gui";
+        }
+        let mut len = 0usize;
+        while *cstr_ptr.add(len) != 0 && len < 256 {
+            len += 1;
+        }
+        let slice = core::slice::from_raw_parts(cstr_ptr, len);
+        core::str::from_utf8(slice).unwrap_or("mode=gui")
+    }
+}
+
 pub fn memmap_response() -> Option<&'static MemmapResponse> {
     // SAFETY: Volatile read prevents LLVM from constant-folding `MEMMAP_REQUEST.response`.
     unsafe {

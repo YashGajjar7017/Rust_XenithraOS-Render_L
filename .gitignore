@@ -1,2 +1,3 @@
-/build/
+build/
 /target
+/desktop-prism-ui/node_modules

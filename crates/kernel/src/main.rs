@@ -24,14 +24,21 @@ use compositor::manager::{PowerAction, WindowManager};
 use compositor::window::AppAction;
 use desktop_shell::browser::BrowserApp;
 use desktop_shell::explorer::FileExplorerApp;
+use desktop_shell::installer::InstallerApp;
 use desktop_shell::lock_screen::{LockOutcome, LockScreen};
 use desktop_shell::monitor::SystemMonitorApp;
 use desktop_shell::notepad::NotepadApp;
 use desktop_shell::pkg_manager::VulenRtApp;
 use desktop_shell::settings::SettingsApp;
 use desktop_shell::taskbar::TaskbarShell;
+use desktop_shell::terminal::NativeTerminalApp;
 use desktop_shell::vfs::ramfs;
 use desktop_shell::winexec::WinExecApp;
+
+extern "C" {
+    #[allow(dead_code)]
+    fn c_fast_fill_span(dst: *mut u32, count: usize, argb: u32);
+}
 
 use crate::arch::idt::TICK_COUNT;
 use crate::serial::{outb, rdtsc};
@@ -110,13 +117,26 @@ fn handle_power_action(action: PowerAction, lock: &mut LockScreen) {
     }
 }
 
+fn exec_termd_bridge(cmd: &str) -> alloc::string::String {
+    services::termd::exec_command(cmd, TICK_COUNT.load(Ordering::Relaxed))
+}
+
 fn spawn_app_by_id(wm: &mut WindowManager, app_id: &str, file_path: Option<alloc::string::String>) {
     match app_id {
         "browser" => {
             wm.spawn_window(Rect::new(140, 56, 680, 460), Box::new(BrowserApp::new()));
         }
+        "terminal" => {
+            wm.spawn_window(
+                Rect::new(180, 80, 620, 400),
+                Box::new(NativeTerminalApp::new(exec_termd_bridge)),
+            );
+        }
+        "installer" => {
+            wm.spawn_window(Rect::new(220, 120, 540, 290), Box::new(InstallerApp::new()));
+        }
         "explorer" => {
-            wm.spawn_window(Rect::new(160, 70, 620, 420), Box::new(FileExplorerApp::new()));
+            wm.spawn_window(Rect::new(160, 70, 660, 420), Box::new(FileExplorerApp::new()));
         }
         "monitor" => {
             wm.spawn_window(Rect::new(420, 110, 480, 350), Box::new(SystemMonitorApp::new()));
@@ -203,14 +223,16 @@ pub extern "C" fn _start() -> ! {
     }
     drivers::ps2::init(width as i32, height as i32);
 
-    boot_splash.update_progress(85, "Starting svcmgr Service Graph & AI Policy...");
+    boot_splash.update_progress(85, "Starting svcmgr Backend Services & Node/Electron Stage...");
     svcmgr::register_core_services();
     let _ = svcmgr::SVCMGR.lock().start_all(0);
     services::procd::PROCD.lock().init_system_procs();
     sched::init();
     sched::SCHEDULER.lock().spawn("ai_policy_worker", ai_policy_worker);
 
-    boot_splash.update_progress(100, "Starting Apple Prism Glass Compositor...");
+    let cmdline = boot::boot_cmdline();
+    serial_println!("[XenithraOS] Boot cmdline: {}", cmdline);
+    boot_splash.update_progress(100, "Launching XenithraOS Prism Environment...");
 
     // SAFETY: Limine maps the linear framebuffer at `fb_info.address` with `height * pitch` bytes.
     let mut fb = unsafe {
@@ -226,8 +248,22 @@ pub extern "C" fn _start() -> ! {
     let mut shell = TaskbarShell::new();
     let mut lock_screen = LockScreen::new();
 
-    // Render Lock Screen immediately before enabling interrupts.
-    lock_screen.render(&mut fb, wm.wallpaper_slice());
+    if cmdline.contains("mode=cli") {
+        // Boot directly into full-screen CLI Shell Mode (`termd`)
+        lock_screen.active = false;
+        wm.spawn_window(
+            Rect::new(86, 38, (width as i32) - 108, (height as i32) - 56),
+            Box::new(NativeTerminalApp::new(exec_termd_bridge)),
+        );
+        wm.render_if_needed(&mut fb, &mut shell, 0, rdtsc());
+    } else if cmdline.contains("mode=install") {
+        lock_screen.active = false;
+        spawn_app_by_id(&mut wm, "installer", None);
+        wm.render_if_needed(&mut fb, &mut shell, 0, rdtsc());
+    } else {
+        // Render Lock Screen immediately before enabling interrupts.
+        lock_screen.render(&mut fb, wm.wallpaper_slice());
+    }
 
     // SAFETY: All IDT handlers, GDT, and PS/2 drivers are initialized; enable interrupts.
     unsafe {
