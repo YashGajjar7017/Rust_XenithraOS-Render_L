@@ -1,0 +1,37 @@
+# Windows svchost-style service groups and dependency DAG
+
+[[service]]
+name = "vfsd"
+group = "coresvcs"
+depends_on = []
+restart = "Always"
+
+[[service]]
+name = "procd"
+group = "coresvcs"
+depends_on = ["vfsd"]
+restart = "Always"
+
+[[service]]
+name = "termd"
+group = "coresvcs"
+depends_on = ["procd", "vfsd"]
+restart = "OnFailure"
+
+[[service]]
+name = "netd"
+group = "netsvcs"
+depends_on = []
+restart = "Always"
+
+[[service]]
+name = "ai_modeld"
+group = "aisvcs"
+depends_on = ["vfsd", "netd"]
+restart = "OnFailure"
+
+[[service]]
+name = "dwm_compositor"
+group = "uisvcs"
+depends_on = ["procd", "vfsd", "ai_modeld"]
+restart = "Always"

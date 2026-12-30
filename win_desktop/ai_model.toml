@@ -1,0 +1,13 @@
+# Hugging Face GGUF Model Configuration for ai_modeld
+# Recommended quantizations:
+#   - Q4_K_M (~2.4 GB VRAM for 4B, ~4.9 GB VRAM for 8B) — best quality/speed balance
+#   - Q8_0   (~4.2 GB VRAM for 4B) — near-lossless
+
+repo = "Qwen/Qwen2.5-0.5B-Instruct-GGUF"
+filename = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+sha256 = ""
+offline_only = false
+n_gpu_layers = 99
+n_ctx = 4096
+vram_budget_mb = 4096
+cache_dir = "models"

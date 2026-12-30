@@ -258,6 +258,7 @@ impl WindowManager {
             state: WindowState::Normal,
             min_w: 320,
             min_h: 220,
+            anim_progress: 180, // Cubic open animation 180..=256
             app,
         });
         self.needs_redraw = true;
@@ -579,6 +580,10 @@ impl WindowManager {
 
     pub fn tick_apps(&mut self, shell: &mut dyn ShellOverlay, uptime_secs: u64) {
         for w in &mut self.windows {
+            if w.anim_progress < 256 {
+                w.anim_progress = (w.anim_progress + 24).min(256);
+                self.needs_redraw = true;
+            }
             if w.app.tick() {
                 self.needs_redraw = true;
             }
@@ -636,23 +641,35 @@ impl WindowManager {
                 continue;
             }
             let focused = i + 1 == count;
-            fb.draw_soft_shadow(w.rect, WINDOW_CORNER_RADIUS);
-            // Full-window 2-pass Kawase frosted glass surface
-            fb.draw_acrylic_rect(w.rect, WINDOW_CORNER_RADIUS, pal.window_bg);
+            // Smooth spring/cubic open animation scaling
+            let scale_q8 = w.anim_progress.clamp(180, 256);
+            let anim_w = (w.rect.w * scale_q8) / 256;
+            let anim_h = (w.rect.h * scale_q8) / 256;
+            let anim_rect = Rect::new(
+                w.rect.x + (w.rect.w - anim_w) / 2,
+                w.rect.y + (w.rect.h - anim_h) / 2,
+                anim_w,
+                anim_h,
+            );
+            fb.draw_soft_shadow(anim_rect, WINDOW_CORNER_RADIUS);
+            fb.draw_acrylic_rect(anim_rect, WINDOW_CORNER_RADIUS, pal.window_bg);
 
             let title_tint = if focused {
                 pal.titlebar_focused
             } else {
                 pal.titlebar_unfocused
             };
-            fb.fill_rounded_rect(w.titlebar_rect(), WINDOW_CORNER_RADIUS, title_tint);
+            let title_r = Rect::new(anim_rect.x, anim_rect.y, anim_rect.w, ManagedWindow::TITLEBAR_H);
+            fb.fill_rounded_rect(title_r, WINDOW_CORNER_RADIUS, title_tint);
             fb.fill_rect(
-                Rect::new(w.rect.x + 12, w.rect.y + ManagedWindow::TITLEBAR_H, w.rect.w - 24, 1),
-                Color::argb(45, 255, 255, 255),
+                Rect::new(anim_rect.x + 12, anim_rect.y + ManagedWindow::TITLEBAR_H, anim_rect.w - 24, 1),
+                Color::argb(55, 255, 255, 255),
             );
+            // Centered MacBook-style window title
+            let title_w = (w.app.title().len() as i32) * 8;
             fb.draw_text(
-                w.rect.x + 14,
-                w.rect.y + 12,
+                anim_rect.x + (anim_rect.w - title_w) / 2,
+                anim_rect.y + 13,
                 w.app.title(),
                 pal.text_primary,
                 1,

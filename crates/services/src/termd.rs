@@ -19,8 +19,53 @@ pub fn exec_command(cmd_line: &str, tick: u64) -> String {
     let parts: Vec<&str> = trimmed.split_whitespace().collect();
     match parts[0] {
         "help" => String::from(
-            "XenithraOS termd commands:\n  help | uname | ps | memstat\n  svcctl <list|start|stop|restart|status> [name]\n  ls [path] | cat <path> | mkdir <p> <n> | rm <p> <n>\n  ai-tune <auto|exclusive|fallback>\n  sleep | hibernate | reboot | shutdown\n",
+            "XenithraOS termd commands:\n  help | uname | ps | memstat\n  svcctl <list|start|stop|restart|status> [name]\n  ls [path] | cat <path> | mkdir <p> <n> | rm <p> <n>\n  ai <status|load4b> | ask <prompt> | ai-tune <auto|exclusive|fallback>\n  dpkg -i <file.deb> | exec <file.exe>\n  sleep | hibernate | reboot | shutdown\n",
         ),
+        "ai" => {
+            let sub = parts.get(1).copied().unwrap_or("status");
+            let mut cfg = AI_ENGINE_CONFIG.write();
+            if sub == "load4b" {
+                cfg.selected_profile = AiModelProfile::Local4B;
+                cfg.download_state = ModelDownloadState::Active;
+                cfg.exclusive_ai_mode = true;
+                cfg.tokens_per_sec = AiModelProfile::Local4B.estimated_tps();
+                String::from("ai_policyd: Llama-3.2-4B-Q4_K_M staged & Exclusive AI Compute enabled!\n")
+            } else {
+                format!(
+                    "AI Model: {} | State: {:?} | Exclusive: {} | ~{} tok/s\n",
+                    cfg.selected_profile.name(),
+                    cfg.download_state,
+                    cfg.exclusive_ai_mode,
+                    cfg.tokens_per_sec
+                )
+            }
+        }
+        "ask" => {
+            let q = if parts.len() > 1 { parts[1..].join(" ") } else { String::from("status") };
+            let cfg = *AI_ENGINE_CONFIG.read();
+            let procs = PROCD.lock().list().len();
+            let h = *ACTIVE_HINTS.read();
+            if q.contains("mem") || q.contains("ram") {
+                format!("[{}] Heap: 32 MiB | Slab: {}%..{}% | Eviction Weight: {}\n",
+                    cfg.selected_profile.name(), h.slab_low_watermark_pct, h.slab_high_watermark_pct, h.page_cache_eviction_weight)
+            } else if q.contains("proc") || q.contains("cpu") {
+                format!("[{}] Active processes: {} | Slice bias: {:+} ms | Compositor boost: +{}\n",
+                    cfg.selected_profile.name(), procs, h.scheduler_slice_bias_ms, h.compositor_priority_boost)
+            } else {
+                format!("[{}] System healthy: {} procs, {} tok/s, epoch {}. Try 'ask mem' or 'ask proc'.\n",
+                    cfg.selected_profile.name(), procs, cfg.tokens_per_sec, h.policy_epoch)
+            }
+        }
+        "dpkg" | "exec" => {
+            let target = parts.last().copied().unwrap_or("");
+            if target.ends_with(".deb") || target.ends_with(".exe") {
+                let _ = ramfs().write().write_file("/System/last_pkg.log", target);
+                notify_vfs_change();
+                format!("Staged '{}' in sandbox runtime (open in File Explorer for GUI view).\n", target)
+            } else {
+                String::from("Usage: dpkg -i /Programs/neofetch.deb  |  exec /Programs/calc.exe\n")
+            }
+        }
         "shutdown" => {
             // SAFETY: ACPI S5 power-off on QEMU/VirtualBox.
             unsafe {

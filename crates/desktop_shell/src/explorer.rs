@@ -307,7 +307,7 @@ impl WindowApp for FileExplorerApp {
                                 let full = self.join_path(&entry.name);
                                 if entry.is_dir {
                                     self.navigate_to(&full);
-                                } else if entry.name.ends_with(".exe") {
+                                } else if entry.name.ends_with(".exe") || entry.name.ends_with(".deb") {
                                     return AppAction::OpenExeFile(full);
                                 } else {
                                     return AppAction::OpenTextFile(full);

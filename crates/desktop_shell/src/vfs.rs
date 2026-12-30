@@ -64,6 +64,14 @@ impl RamFs {
             String::from("hello_win32.exe"),
             VfsNode::File(String::from("MZ PE32+ Hello Win32 GUI Preview")),
         );
+        programs.insert(
+            String::from("neofetch.deb"),
+            VfsNode::File(String::from("!<arch>\nPackage: neofetch\nVersion: 7.1.0\nArchitecture: amd64\n")),
+        );
+        programs.insert(
+            String::from("vscode_setup.deb"),
+            VfsNode::File(String::from("!<arch>\nPackage: code\nVersion: 1.96.0\nArchitecture: amd64\n")),
+        );
 
         root_map.insert(String::from("Desktop"), VfsNode::Dir(desktop));
         root_map.insert(String::from("Documents"), VfsNode::Dir(docs));

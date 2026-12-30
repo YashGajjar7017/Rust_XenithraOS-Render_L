@@ -1,0 +1,1 @@
+{"rustc_fingerprint":14716555735753326353,"outputs":{"5802001093697891593":{"success":true,"status":"","code":0,"stdout":"rustc 1.103.0-nightly (69d1f356e 2026-12-27)\nbinary: rustc\ncommit-hash: 69d1f356ef897d81becf3a29c0cfa47f9e467a63\ncommit-date: 2026-12-27\nhost: x86_64-unknown-linux-gnu\nrelease: 1.103.0-nightly\nLLVM version: 23.1.8\n","stderr":""}},"successes":{}}

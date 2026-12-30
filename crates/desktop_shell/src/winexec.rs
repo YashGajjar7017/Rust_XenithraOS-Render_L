@@ -5,29 +5,31 @@ use compositor::color::{theme, Color};
 use compositor::input::{InputEvent, MouseButton, MouseEventKind};
 use compositor::window::{AppAction, Canvas, WindowApp};
 
-use crate::vfs::ramfs;
+use crate::vfs::{notify_vfs_change, ramfs};
 
-/// Win32 PE32+ (.exe) Inspector & Sandboxed Preview Runner.
-/// Parses PE header metadata from RAMFS and provides a sandboxed preview
-/// (full Win32 ABI / Wine syscall translation is not yet implemented in kernel).
+/// Win32 PE32+ (.exe) & Debian (.deb) Package Sandbox Inspector / Runner.
 pub struct WinExecApp {
-    exe_path: String,
-    pe_info: String,
+    pkg_path: String,
+    is_deb: bool,
+    header_info: String,
     sandbox_running: bool,
 }
 
 impl WinExecApp {
-    pub fn new(exe_path: String) -> Self {
-        let content = ramfs().read().read_file(&exe_path).unwrap_or_default();
-        let has_mz = content.starts_with("MZ");
-        let pe_info = if has_mz {
+    pub fn new(pkg_path: String) -> Self {
+        let content = ramfs().read().read_file(&pkg_path).unwrap_or_default();
+        let is_deb = pkg_path.ends_with(".deb");
+        let header_info = if is_deb {
+            format!("Debian Package Archive (.deb, {} bytes)", content.len())
+        } else if content.starts_with("MZ") {
             format!("Valid MZ/PE32+ Header ({} bytes)", content.len())
         } else {
             format!("Staged Win32 Manifest ({} bytes)", content.len())
         };
         Self {
-            exe_path,
-            pe_info,
+            pkg_path,
+            is_deb,
+            header_info,
             sandbox_running: false,
         }
     }
@@ -35,7 +37,11 @@ impl WinExecApp {
 
 impl WindowApp for WinExecApp {
     fn title(&self) -> &str {
-        "WinExec PE32+ Sandbox"
+        if self.is_deb {
+            "Debian (.deb) Package Installer"
+        } else {
+            "WinExec PE32+ (.exe) Sandbox"
+        }
     }
 
     fn app_id(&self) -> &'static str {
@@ -47,42 +53,34 @@ impl WindowApp for WinExecApp {
         let h = canvas.height();
 
         canvas.fill_rounded_rect(12, 12, w - 24, 42, 8, theme::WINDOW_SURFACE);
-        canvas.draw_text(22, 26, &self.exe_path, theme::WEB3_CYAN, 1);
+        canvas.draw_text(22, 26, &self.pkg_path, theme::WEB3_CYAN, 1);
 
-        canvas.draw_text(16, 70, &self.pe_info, theme::TEXT_PRIMARY, 1);
-        canvas.draw_text(
-            16,
-            92,
-            "Architecture: x86_64 PE32+  |  Subsystem: Windows GUI (Sandboxed)",
-            theme::TEXT_SECONDARY,
-            1,
-        );
+        canvas.draw_text(16, 70, &self.header_info, theme::TEXT_PRIMARY, 1);
+        let arch_line = if self.is_deb {
+            "Format: ar/dpkg amd64  |  Target: /Programs & VulenRT DB"
+        } else {
+            "Architecture: x86_64 PE32+  |  Subsystem: Windows GUI (Sandboxed)"
+        };
+        canvas.draw_text(16, 92, arch_line, theme::TEXT_SECONDARY, 1);
 
         let btn_lbl = if self.sandbox_running {
-            "Stop Sandbox"
+            if self.is_deb { "Installed" } else { "Stop Sandbox" }
+        } else if self.is_deb {
+            "Install .deb"
         } else {
-            "Run in Sandbox"
+            "Run .exe Sandbox"
         };
-        canvas.fill_rounded_rect(16, 122, 160, 32, 8, theme::ACCENT);
-        canvas.draw_text(34, 134, btn_lbl, theme::TEXT_PRIMARY, 1);
+        canvas.fill_rounded_rect(16, 122, 176, 32, 8, theme::ACCENT);
+        canvas.draw_text(30, 134, btn_lbl, theme::TEXT_PRIMARY, 1);
 
         if self.sandbox_running {
-            canvas.fill_rounded_rect(16, 168, w - 32, h - 190, 10, Color::rgb(22, 26, 36));
-            canvas.draw_text(28, 184, "Sandboxed Win32 Window Active", theme::WEB3_CYAN, 1);
-            canvas.draw_text(
-                28,
-                210,
-                "Note: Native arbitrary .exe execution requires a full Win32 ABI layer",
-                theme::TEXT_SECONDARY,
-                1,
-            );
-            canvas.draw_text(
-                28,
-                228,
-                "(NTDLL/KERNEL32/USER32); this runner executes staged sandbox previews.",
-                theme::TEXT_SECONDARY,
-                1,
-            );
+            canvas.fill_rounded_rect(16, 168, w - 32, h - 190, 10, Color::rgb(18, 24, 36));
+            let msg = if self.is_deb {
+                "Debian .deb package staged to /System/packages.db (Sandboxed)"
+            } else {
+                "Sandboxed Win32 PE32+ preview active (staged; full Win32 ABI not loaded)"
+            };
+            canvas.draw_text(28, 188, msg, theme::WEB3_CYAN, 1);
         }
     }
 
@@ -92,9 +90,13 @@ impl WindowApp for WinExecApp {
                 && m.y >= 122
                 && m.y <= 154
                 && m.x >= 16
-                && m.x <= 176
+                && m.x <= 192
             {
                 self.sandbox_running = !self.sandbox_running;
+                if self.is_deb && self.sandbox_running {
+                    let _ = ramfs().write().write_file("/System/deb_installed.log", &self.pkg_path);
+                    notify_vfs_change();
+                }
                 return AppAction::Redraw;
             }
         }

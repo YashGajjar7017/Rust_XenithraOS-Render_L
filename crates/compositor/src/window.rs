@@ -124,6 +124,7 @@ pub struct ManagedWindow {
     pub state: WindowState,
     pub min_w: i32,
     pub min_h: i32,
+    pub anim_progress: i32,
     pub app: Box<dyn WindowApp>,
 }
 
@@ -144,14 +145,14 @@ impl ManagedWindow {
     }
 
     pub fn close_btn_rect(&self) -> Rect {
-        Rect::new(self.rect.right() - 28, self.rect.y + 9, 16, 16)
-    }
-
-    pub fn max_btn_rect(&self) -> Rect {
-        Rect::new(self.rect.right() - 52, self.rect.y + 9, 16, 16)
+        Rect::new(self.rect.x + 14, self.rect.y + 10, 14, 14)
     }
 
     pub fn min_btn_rect(&self) -> Rect {
-        Rect::new(self.rect.right() - 76, self.rect.y + 9, 16, 16)
+        Rect::new(self.rect.x + 34, self.rect.y + 10, 14, 14)
+    }
+
+    pub fn max_btn_rect(&self) -> Rect {
+        Rect::new(self.rect.x + 54, self.rect.y + 10, 14, 14)
     }
 }

@@ -1,0 +1,13 @@
+[package]
+name = "dwm_compositor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wgpu = "23.0"
+winit = "0.30"
+pollster = "0.4"
+bytemuck = { version = "1.21", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+svchostd = { path = "../svchostd" }
+ai_modeld = { path = "../ai_modeld" }
