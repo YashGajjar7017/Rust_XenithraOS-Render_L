@@ -71,7 +71,7 @@ impl WindowApp for BrowserApp {
     fn render(&mut self, canvas: &mut Canvas<'_>, _focused: bool) {
         let w = canvas.width();
         let h = canvas.height();
-        canvas.fill_rect(0, 0, w, h, Color::rgb(22, 25, 34));
+        canvas.fill_rect(0, 0, w, h, Color::argb(90, 14, 18, 28));
 
         // 1. Chrome-style Tab Strip (y: 0..32)
         canvas.fill_rect(0, 0, w, 32, Color::rgb(16, 18, 25));

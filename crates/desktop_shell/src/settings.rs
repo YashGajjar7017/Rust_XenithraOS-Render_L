@@ -78,8 +78,7 @@ impl WindowApp for SettingsApp {
 
     fn render(&mut self, canvas: &mut Canvas<'_>, _focused: bool) {
         let w = canvas.width();
-        let h = canvas.height();
-        canvas.fill_rect(0, 0, w, h, theme::WINDOW_BG);
+        let _h = canvas.height();
 
         let cfg = *AI_ENGINE_CONFIG.read();
 

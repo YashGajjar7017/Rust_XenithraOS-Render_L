@@ -7,7 +7,7 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xmlns:vbox="http://www.virtualbox.org/ovf/machine">
   <References>
-    <File ovf:href="xenithra-os-disk001.vmdk" ovf:id="file1" ovf:size="1002496"/>
+    <File ovf:href="xenithra-os-disk001.vmdk" ovf:id="file1" ovf:size="1001984"/>
   </References>
   <DiskSection>
     <Info>Virtual disk information</Info>

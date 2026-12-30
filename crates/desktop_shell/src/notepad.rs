@@ -44,7 +44,7 @@ impl WindowApp for NotepadApp {
     fn render(&mut self, canvas: &mut Canvas<'_>, _focused: bool) {
         let w = canvas.width();
         let h = canvas.height();
-        canvas.fill_rect(0, 0, w, h, Color::rgb(26, 28, 34));
+        canvas.fill_rect(0, 0, w, h, Color::argb(95, 16, 20, 32));
 
         // Header bar
         canvas.fill_rect(0, 0, w, 32, theme::WINDOW_SURFACE);

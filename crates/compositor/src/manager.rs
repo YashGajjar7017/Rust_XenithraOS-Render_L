@@ -177,24 +177,24 @@ impl WindowManager {
                 let dy1 = (y as i32 - cy1).abs();
                 let dist1 = (dx1 + dy1) / 3;
                 let mut px = base.0;
-                if dist1 < 250 {
-                    let glow_a = ((250 - dist1) * 165) / 250;
+                if dist1 < 280 {
+                    let glow_a = ((280 - dist1) * 210) / 280;
                     px = theme::WALLPAPER_GLOW_A.with_alpha(glow_a as u8).blend_over(px);
                 }
 
                 let dx2 = (x as i32 - cx2).abs();
                 let dy2 = (y as i32 - cy2).abs();
                 let dist2 = (dx2 + dy2) / 3;
-                if dist2 < 210 {
-                    let glow_b = ((210 - dist2) * 135) / 210;
+                if dist2 < 240 {
+                    let glow_b = ((240 - dist2) * 185) / 240;
                     px = theme::WALLPAPER_GLOW_B.with_alpha(glow_b as u8).blend_over(px);
                 }
 
                 let dx3 = (x as i32 - cx3).abs();
                 let dy3 = (y as i32 - cy3).abs();
                 let dist3 = (dx3 + dy3) / 3;
-                if dist3 < 170 {
-                    let glow_c = ((170 - dist3) * 95) / 170;
+                if dist3 < 200 {
+                    let glow_c = ((200 - dist3) * 150) / 200;
                     px = theme::WALLPAPER_GLOW_C.with_alpha(glow_c as u8).blend_over(px);
                 }
 
@@ -615,14 +615,19 @@ impl WindowManager {
             }
             let focused = i + 1 == count;
             fb.draw_soft_shadow(w.rect, WINDOW_CORNER_RADIUS);
-            fb.fill_rounded_rect(w.rect, WINDOW_CORNER_RADIUS, pal.window_bg);
+            // Full-window 2-pass Kawase frosted glass surface
+            fb.draw_acrylic_rect(w.rect, WINDOW_CORNER_RADIUS, pal.window_bg);
 
             let title_tint = if focused {
                 pal.titlebar_focused
             } else {
                 pal.titlebar_unfocused
             };
-            fb.draw_acrylic_rect(w.titlebar_rect(), WINDOW_CORNER_RADIUS, title_tint);
+            fb.fill_rounded_rect(w.titlebar_rect(), WINDOW_CORNER_RADIUS, title_tint);
+            fb.fill_rect(
+                Rect::new(w.rect.x + 12, w.rect.y + ManagedWindow::TITLEBAR_H, w.rect.w - 24, 1),
+                Color::argb(45, 255, 255, 255),
+            );
             fb.draw_text(
                 w.rect.x + 14,
                 w.rect.y + 12,

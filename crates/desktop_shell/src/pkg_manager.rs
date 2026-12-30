@@ -125,7 +125,6 @@ impl WindowApp for VulenRtApp {
     fn render(&mut self, canvas: &mut Canvas<'_>, _focused: bool) {
         let w = canvas.width();
         let h = canvas.height();
-        canvas.fill_rect(0, 0, w, h, theme::WINDOW_BG);
 
         // Header
         canvas.fill_rounded_rect(12, 10, w - 24, 38, 8, theme::WINDOW_SURFACE);

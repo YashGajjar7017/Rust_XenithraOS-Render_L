@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use ai_policy::ACTIVE_HINTS;
 use compositor::color::{theme, Color};
 use compositor::framebuffer::{DoubleBufferedFb, Rect};
+use compositor::icons::{rasterize_icon, IconKind};
 use compositor::input::{InputEvent, MouseButton, MouseEventKind};
 use compositor::manager::{
     PowerAction, ShellAction, ShellOverlay, WindowSummary, TASKBAR_HEIGHT, TOPBAR_HEIGHT,
@@ -160,13 +161,22 @@ impl ShellOverlay for TaskbarShell {
         fb.fill_rect(Rect::new(bx + 19, by + 19, 7, 7), theme::ACCENT);
         bx += 44;
 
-        // Docked quick-start apps
+        // Docked quick-start apps (32x32 RGBA vector-rasterized icons)
         for entry in &CATALOG {
             let r = Rect::new(bx, by, 36, 36);
-            fb.fill_rounded_rect(r, 8, Color::argb(38, 255, 255, 255));
-            fb.fill_rounded_rect(Rect::new(bx + 8, by + 8, 20, 20), 5, entry.accent);
+            fb.fill_rounded_rect(r, 9, Color::argb(42, 255, 255, 255));
+            let kind = match entry.id {
+                "browser" => IconKind::Browser,
+                "explorer" => IconKind::Explorer,
+                "monitor" => IconKind::Monitor,
+                "notepad" => IconKind::Notepad,
+                "packages" => IconKind::Packages,
+                _ => IconKind::Settings,
+            };
+            let rgba = rasterize_icon(kind);
+            fb.draw_rgba_icon(bx + 2, by + 2, &rgba);
             if windows.iter().any(|w| w.app_id == entry.id) {
-                fb.fill_rounded_rect(Rect::new(bx + 15, by + 33, 6, 3), 1, theme::WEB3_CYAN);
+                fb.fill_rounded_rect(Rect::new(bx + 15, by + 35, 6, 3), 1, theme::WEB3_CYAN);
             }
             bx += 44;
         }

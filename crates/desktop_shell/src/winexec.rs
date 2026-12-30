@@ -45,7 +45,6 @@ impl WindowApp for WinExecApp {
     fn render(&mut self, canvas: &mut Canvas<'_>, _focused: bool) {
         let w = canvas.width();
         let h = canvas.height();
-        canvas.fill_rect(0, 0, w, h, theme::WINDOW_BG);
 
         canvas.fill_rounded_rect(12, 12, w - 24, 42, 8, theme::WINDOW_SURFACE);
         canvas.draw_text(22, 26, &self.exe_path, theme::WEB3_CYAN, 1);

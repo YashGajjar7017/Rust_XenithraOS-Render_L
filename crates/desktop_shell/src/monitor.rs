@@ -48,8 +48,7 @@ impl WindowApp for SystemMonitorApp {
 
     fn render(&mut self, canvas: &mut Canvas<'_>, _focused: bool) {
         let w = canvas.width();
-        let h = canvas.height();
-        canvas.fill_rect(0, 0, w, h, theme::WINDOW_BG);
+        let _h = canvas.height();
 
         let hints = *ACTIVE_HINTS.read();
         let cfg = *AI_ENGINE_CONFIG.read();

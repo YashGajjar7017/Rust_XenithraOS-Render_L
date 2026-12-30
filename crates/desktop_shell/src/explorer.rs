@@ -100,11 +100,8 @@ impl WindowApp for FileExplorerApp {
         let w = canvas.width();
         let h = canvas.height();
 
-        // Background
-        canvas.fill_rect(0, 0, w, h, theme::WINDOW_BG);
-
-        // Top Toolbar (y: 0..38)
-        canvas.fill_rect(0, 0, w, 38, theme::WINDOW_SURFACE);
+        // Translucent frosted glass client backdrop (preserves Kawase blur underneath)
+        canvas.fill_rect(0, 0, w, 38, Color::argb(90, 255, 255, 255));
         let btns = [
             (8, "Up"),
             (46, "+Dir"),
@@ -119,12 +116,12 @@ impl WindowApp for FileExplorerApp {
         }
 
         // Breadcrumb bar (y: 38..68)
-        canvas.fill_rect(0, 38, w, 30, Color::rgb(26, 28, 34));
-        canvas.fill_rounded_rect(8, 42, w - 16, 22, 4, Color::rgb(36, 39, 48));
+        canvas.fill_rect(0, 38, w, 30, Color::argb(70, 10, 14, 24));
+        canvas.fill_rounded_rect(8, 42, w - 16, 22, 4, Color::argb(120, 24, 30, 46));
         canvas.draw_text(16, 49, &self.current_path, theme::TEXT_PRIMARY, 1);
 
         // Sidebar Quick Access (x: 0..120, y: 68..h-22)
-        canvas.fill_rect(0, 68, 120, h - 90, Color::rgb(28, 30, 36));
+        canvas.fill_rect(0, 68, 120, h - 90, Color::argb(85, 14, 18, 30));
         canvas.draw_text(10, 78, "Quick Access", theme::TEXT_SECONDARY, 1);
         let quick = ["/", "/Desktop", "/Documents", "/Programs", "/System"];
         for (i, q) in quick.iter().enumerate() {

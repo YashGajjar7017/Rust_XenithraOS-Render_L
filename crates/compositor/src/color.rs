@@ -138,20 +138,20 @@ pub static ACTIVE_THEME: spin::RwLock<ThemePalette> =
 pub mod theme {
     use super::Color;
 
-    pub const WALLPAPER_TOP: Color = Color::rgb(10, 18, 42);
-    pub const WALLPAPER_BOTTOM: Color = Color::rgb(6, 9, 20);
-    pub const WALLPAPER_GLOW_A: Color = Color::argb(165, 38, 128, 235);
-    pub const WALLPAPER_GLOW_B: Color = Color::argb(135, 118, 68, 210);
-    pub const WALLPAPER_GLOW_C: Color = Color::argb(95, 24, 180, 195);
+    pub const WALLPAPER_TOP: Color = Color::rgb(14, 34, 82);
+    pub const WALLPAPER_BOTTOM: Color = Color::rgb(10, 18, 46);
+    pub const WALLPAPER_GLOW_A: Color = Color::argb(210, 40, 185, 245);
+    pub const WALLPAPER_GLOW_B: Color = Color::argb(185, 148, 72, 240);
+    pub const WALLPAPER_GLOW_C: Color = Color::argb(150, 42, 224, 200);
 
-    pub const WINDOW_BG: Color = Color::rgb(28, 31, 38);
-    pub const WINDOW_SURFACE: Color = Color::rgb(38, 42, 52);
-    pub const WINDOW_BORDER_FOCUSED: Color = Color::argb(215, 108, 178, 255);
-    pub const WINDOW_BORDER_UNFOCUSED: Color = Color::argb(120, 75, 82, 98);
-    pub const SPECULAR_RIM: Color = Color::argb(45, 255, 255, 255);
+    pub const WINDOW_BG: Color = Color::argb(182, 20, 26, 42);
+    pub const WINDOW_SURFACE: Color = Color::argb(145, 34, 42, 64);
+    pub const WINDOW_BORDER_FOCUSED: Color = Color::argb(225, 110, 215, 255);
+    pub const WINDOW_BORDER_UNFOCUSED: Color = Color::argb(130, 120, 140, 175);
+    pub const SPECULAR_RIM: Color = Color::argb(75, 255, 255, 255);
 
-    pub const TITLEBAR_FOCUSED: Color = Color::argb(215, 34, 38, 48);
-    pub const TITLEBAR_UNFOCUSED: Color = Color::argb(190, 28, 30, 38);
+    pub const TITLEBAR_FOCUSED: Color = Color::argb(150, 34, 42, 64);
+    pub const TITLEBAR_UNFOCUSED: Color = Color::argb(120, 24, 28, 42);
 
     pub const TASKBAR_GLASS: Color = Color::argb(175, 18, 22, 34);
     pub const PRISM_TOPBAR_GLASS: Color = Color::argb(185, 16, 20, 30);
