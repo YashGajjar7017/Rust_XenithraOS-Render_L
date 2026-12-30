@@ -144,8 +144,8 @@ pub mod theme {
     pub const WALLPAPER_GLOW_B: Color = Color::argb(185, 148, 72, 240);
     pub const WALLPAPER_GLOW_C: Color = Color::argb(150, 42, 224, 200);
 
-    pub const WINDOW_BG: Color = Color::argb(182, 20, 26, 42);
-    pub const WINDOW_SURFACE: Color = Color::argb(145, 34, 42, 64);
+    pub const WINDOW_BG: Color = Color::argb(226, 18, 24, 38);
+    pub const WINDOW_SURFACE: Color = Color::argb(190, 28, 36, 56);
     pub const WINDOW_BORDER_FOCUSED: Color = Color::argb(225, 110, 215, 255);
     pub const WINDOW_BORDER_UNFOCUSED: Color = Color::argb(130, 120, 140, 175);
     pub const SPECULAR_RIM: Color = Color::argb(75, 255, 255, 255);

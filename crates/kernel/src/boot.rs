@@ -154,6 +154,62 @@ pub fn framebuffer_info() -> Option<&'static Framebuffer> {
     }
 }
 
+#[repr(C)]
+pub struct LimineFile {
+    pub revision: u64,
+    pub address: *mut u8,
+    pub size: u64,
+    pub path: *const u8,
+    pub string: *const u8,
+}
+
+#[repr(C)]
+pub struct ModuleResponse {
+    pub revision: u64,
+    pub module_count: u64,
+    pub modules: *const *const LimineFile,
+}
+
+#[repr(C)]
+pub struct ModuleRequest {
+    pub id: [u64; 4],
+    pub revision: u64,
+    pub response: *const ModuleResponse,
+    pub internal_module_count: u64,
+    pub internal_modules: *const u64,
+}
+
+unsafe impl Sync for ModuleRequest {}
+
+#[used]
+#[link_section = ".limine_requests"]
+pub static MODULE_REQUEST: ModuleRequest = ModuleRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x3e7e279702be32af,
+        0xca1c4f3bd1280cee,
+    ],
+    revision: 0,
+    response: core::ptr::null(),
+    internal_module_count: 0,
+    internal_modules: core::ptr::null(),
+};
+
+pub fn ui_module_info() -> Option<(u64, u64)> {
+    // SAFETY: Volatile read prevents LLVM from constant-folding `MODULE_REQUEST.response`.
+    unsafe {
+        let resp_ptr = core::ptr::read_volatile(core::ptr::addr_of!(MODULE_REQUEST.response));
+        let resp = NonNull::new(resp_ptr as *mut ModuleResponse)?.as_ref();
+        if resp.module_count == 0 || resp.modules.is_null() {
+            return None;
+        }
+        let file_ptr = core::ptr::read_volatile(resp.modules);
+        let file = NonNull::new(file_ptr as *mut LimineFile)?.as_ref();
+        Some((file.address as u64, file.size))
+    }
+}
+
 pub fn memmap_response() -> Option<&'static MemmapResponse> {
     // SAFETY: Volatile read prevents LLVM from constant-folding `MEMMAP_REQUEST.response`.
     unsafe {

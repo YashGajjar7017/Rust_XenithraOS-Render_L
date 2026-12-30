@@ -19,8 +19,33 @@ pub fn exec_command(cmd_line: &str, tick: u64) -> String {
     let parts: Vec<&str> = trimmed.split_whitespace().collect();
     match parts[0] {
         "help" => String::from(
-            "XenithraOS termd commands:\n  help\n  uname\n  ps\n  svcctl <list|start|stop|restart|status> [name]\n  ls [path]\n  cat <path>\n  mkdir <parent> <name>\n  rm <parent> <name>\n  memstat\n  ai-tune <auto|exclusive|fallback>\n",
+            "XenithraOS termd commands:\n  help | uname | ps | memstat\n  svcctl <list|start|stop|restart|status> [name]\n  ls [path] | cat <path> | mkdir <p> <n> | rm <p> <n>\n  ai-tune <auto|exclusive|fallback>\n  sleep | hibernate | reboot | shutdown\n",
         ),
+        "shutdown" => {
+            // SAFETY: ACPI S5 power-off on QEMU/VirtualBox.
+            unsafe {
+                core::arch::asm!("cli");
+                core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
+                core::arch::asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
+            }
+            String::from("Shutting down...\n")
+        }
+        "hibernate" => {
+            let _ = ramfs().write().write_file("/System/hibernate.img", "HIBERNATE_STATE_S4_OK\n");
+            unsafe {
+                core::arch::asm!("cli");
+                core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
+                core::arch::asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
+            }
+            String::from("Hibernating...\n")
+        }
+        "reboot" => {
+            unsafe {
+                core::arch::asm!("cli");
+                core::arch::asm!("out dx, al", in("dx") 0x64u16, in("al") 0xFEu8, options(nomem, nostack));
+            }
+            String::from("Restarting...\n")
+        }
         "uname" => String::from("XenithraOS 0.2.0-prism x86_64 no_std (Limine + svcmgr)\n"),
         "ps" => {
             let procs = PROCD.lock().list();

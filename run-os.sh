@@ -19,13 +19,21 @@ qemu-system-x86_64 -M q35 -m 512M -smp 2 \
   -cdrom build/xenithra-os.iso &
 QEMU_PID=$!
 
-trap "kill $QEMU_PID 2>/dev/null || true" EXIT
-
 echo "[3/4] Starting ui_bridge WebSocket relay on ws://localhost:8765..."
 node scripts/bridge_server.mjs &
 BRIDGE_PID=$!
+
 trap "kill $QEMU_PID $BRIDGE_PID 2>/dev/null || true" EXIT
 
-echo "[4/4] Starting Apple Prism TypeScript Desktop Shell on http://localhost:5173..."
 cd desktop-prism-ui
-npm run dev
+if [[ "${1:-}" == "--electron" ]]; then
+  echo "[4/4] Starting Vite + Electron Apple Prism Desktop..."
+  npm run dev &
+  VITE_PID=$!
+  trap "kill $QEMU_PID $BRIDGE_PID $VITE_PID 2>/dev/null || true" EXIT
+  sleep 2
+  npx electron electron/main.cjs
+else
+  echo "[4/4] Starting Vite Apple Prism Desktop Shell on http://localhost:5173..."
+  npm run dev
+fi

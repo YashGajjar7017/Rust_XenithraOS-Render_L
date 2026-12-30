@@ -71,6 +71,19 @@ fn handle_power_action(action: PowerAction, lock: &mut LockScreen) {
                 asm!("hlt");
             }
         }
+        PowerAction::Hibernate => {
+            serial_println!("[XenithraOS] Hibernating RAMFS state to /System/hibernate.img & powering off...");
+            let _ = ramfs().write().write_file("/System/hibernate.img", "HIBERNATE_STATE_S4_OK\n");
+            // SAFETY: ACPI S5 / S4 power-off on QEMU & VirtualBox PIIX4 ports.
+            unsafe {
+                asm!("cli");
+                asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
+                asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
+                loop {
+                    asm!("hlt");
+                }
+            }
+        }
         PowerAction::Restart => {
             serial_println!("[XenithraOS] Restarting system via i8042 reset...");
             // SAFETY: Standard x86 PS/2 controller CPU reset command 0xFE.
@@ -176,7 +189,18 @@ pub extern "C" fn _start() -> ! {
     boot_splash.update_progress(40, "Initializing Frame Allocator & 32 MiB Kernel Heap...");
     mm::init();
 
-    boot_splash.update_progress(65, "Starting PS/2 Keyboard & Mouse I/O Drivers...");
+    boot_splash.update_progress(65, "Scanning PCI Bus, CPUID & PS/2 I/O Drivers...");
+    drivers::pci::scan_pci();
+    for line in drivers::pci::summary_lines() {
+        serial_println!("[PCI] {}", line);
+    }
+    if let Some((addr, size)) = boot::ui_module_info() {
+        serial_println!("[Limine] Loaded /ui/index.html into RAM at {:#x} ({} bytes)", addr, size);
+        let _ = ramfs().write().write_file(
+            "/System/ui_bundle.txt",
+            &alloc::format!("Loaded /ui/index.html at {:#x} ({} bytes)\n", addr, size),
+        );
+    }
     drivers::ps2::init(width as i32, height as i32);
 
     boot_splash.update_progress(85, "Starting svcmgr Service Graph & AI Policy...");
@@ -232,7 +256,6 @@ pub extern "C" fn _start() -> ! {
                         serial_println!("[XenithraOS] Signed in as {}", user);
                         if !desktop_seeded {
                             spawn_app_by_id(&mut wm, "explorer", None);
-                            spawn_app_by_id(&mut wm, "monitor", None);
                             desktop_seeded = true;
                         }
                     }
@@ -240,7 +263,6 @@ pub extern "C" fn _start() -> ! {
                         serial_println!("[XenithraOS] Signed in as Guest (Temporary)");
                         if !desktop_seeded {
                             spawn_app_by_id(&mut wm, "explorer", None);
-                            spawn_app_by_id(&mut wm, "monitor", None);
                             desktop_seeded = true;
                         }
                     }

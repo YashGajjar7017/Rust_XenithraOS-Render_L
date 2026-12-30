@@ -55,10 +55,13 @@ impl ProcessDaemon {
         let seeds = [
             ("kernel_idle", ProcState::Sleeping, 512, 1, 1, 0, caps::CAP_ALL),
             ("svcmgr", ProcState::Running, 1024, 2, 1, 2, caps::CAP_ALL),
+            ("iod", ProcState::Running, 640, 1, 1, 2, caps::CAP_ALL),
             ("devd", ProcState::Running, 768, 1, 1, 2, caps::CAP_VFS),
+            ("netd", ProcState::Running, 1024, 1, 1, 1, caps::CAP_ALL),
             ("vfsd", ProcState::Running, 2048, 2, 2, 1, caps::CAP_VFS),
             ("ai_policyd", ProcState::Running, 4096, 4, 1, 2, caps::CAP_AI),
             ("compositor", ProcState::Running, 12288, 12, 2, 3, caps::CAP_ALL),
+            ("electrond_host", ProcState::Running, 8192, 6, 4, 2, caps::CAP_ALL),
             ("ui_bridge", ProcState::Running, 1536, 3, 1, 2, caps::CAP_ALL),
         ];
         for (name, state, rss, cpu, thr, boost, c) in seeds {

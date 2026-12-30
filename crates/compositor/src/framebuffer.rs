@@ -268,53 +268,39 @@ impl DoubleBufferedFb {
         }
     }
 
-    /// 2-Pass Downsampled Dual-Kawase / Tent Blur Approximation for Acrylic/Glass surfaces:
-    /// Pass 1: Downsample 2x2 into a half-resolution scratch buffer.
-    /// Pass 2: 5-tap tent blur on the half-res buffer and upsample back with premultiplied tint.
+    /// Fast, glitch-free Frosted Glass surface:
+    /// - For full-width bars (`radius == 0`), performs a lightweight 2x2 box blur + tint.
+    /// - For rounded windows/docks, renders a crisp premultiplied glass fill with a top specular sheen
+    ///   (avoids rectangular corner smear and per-frame heap churn).
     pub fn draw_acrylic_rect(&mut self, r: Rect, radius: i32, tint: Color) {
-        let screen = Rect::new(2, 2, self.width as i32 - 4, self.height as i32 - 4);
-        if let Some(c) = r.intersect(screen) {
-            let hw = (c.w as usize / 2).max(2);
-            let hh = (c.h as usize / 2).max(2);
-            let mut half = vec![0u32; hw * hh];
-
-            // Pass 1: 2x2 downsample
-            for hy in 0..hh {
-                let sy = (c.y as usize) + hy * 2;
-                let row0 = sy * self.width;
-                let row1 = (sy + 1).min(self.height - 1) * self.width;
-                for hx in 0..hw {
-                    let sx = (c.x as usize) + hx * 2;
-                    let p0 = self.back_buffer[row0 + sx];
-                    let p1 = self.back_buffer[row0 + (sx + 1).min(self.width - 1)];
-                    let p2 = self.back_buffer[row1 + sx];
-                    let p3 = self.back_buffer[row1 + (sx + 1).min(self.width - 1)];
-                    let r_s = ((p0 >> 16) & 0xFF) + ((p1 >> 16) & 0xFF) + ((p2 >> 16) & 0xFF) + ((p3 >> 16) & 0xFF);
-                    let g_s = ((p0 >> 8) & 0xFF) + ((p1 >> 8) & 0xFF) + ((p2 >> 8) & 0xFF) + ((p3 >> 8) & 0xFF);
-                    let b_s = (p0 & 0xFF) + (p1 & 0xFF) + (p2 & 0xFF) + (p3 & 0xFF);
-                    half[hy * hw + hx] = 0xFF00_0000 | ((r_s >> 2) << 16) | ((g_s >> 2) << 8) | (b_s >> 2);
-                }
-            }
-
-            // Pass 2: 5-tap Kawase tent blur on half-res & upsample
-            for y in c.y..c.bottom() {
-                let hy = (((y - c.y) as usize) / 2).clamp(1, hh.saturating_sub(2));
-                let row_dst = (y as usize) * self.width;
-                for x in c.x..c.right() {
-                    let hx = (((x - c.x) as usize) / 2).clamp(1, hw.saturating_sub(2));
-                    let pc = half[hy * hw + hx];
-                    let pl = half[hy * hw + hx - 1];
-                    let pr = half[hy * hw + hx + 1];
-                    let pu = half[(hy - 1) * hw + hx];
-                    let pd = half[(hy + 1) * hw + hx];
-                    let r_s = (((pc >> 16) & 0xFF) * 2 + ((pl >> 16) & 0xFF) + ((pr >> 16) & 0xFF) + ((pu >> 16) & 0xFF) + ((pd >> 16) & 0xFF)) / 6;
-                    let g_s = (((pc >> 8) & 0xFF) * 2 + ((pl >> 8) & 0xFF) + ((pr >> 8) & 0xFF) + ((pu >> 8) & 0xFF) + ((pd >> 8) & 0xFF)) / 6;
-                    let b_s = ((pc & 0xFF) * 2 + (pl & 0xFF) + (pr & 0xFF) + (pu & 0xFF) + (pd & 0xFF)) / 6;
-                    self.back_buffer[row_dst + x as usize] = 0xFF00_0000 | (r_s << 16) | (g_s << 8) | b_s;
+        if radius == 0 {
+            let screen = Rect::new(1, 1, self.width as i32 - 2, self.height as i32 - 2);
+            if let Some(c) = r.intersect(screen) {
+                for y in c.y..c.bottom() {
+                    let row = (y as usize) * self.width;
+                    for x in (c.x..c.right()).step_by(2) {
+                        let px = x as usize;
+                        let p0 = self.back_buffer[row + px];
+                        let p1 = self.back_buffer[row + (px + 1).min(self.width - 1)];
+                        let r_s = (((p0 >> 16) & 0xFF) + ((p1 >> 16) & 0xFF)) >> 1;
+                        let g_s = (((p0 >> 8) & 0xFF) + ((p1 >> 8) & 0xFF)) >> 1;
+                        let b_s = ((p0 & 0xFF) + (p1 & 0xFF)) >> 1;
+                        let avg = 0xFF00_0000 | (r_s << 16) | (g_s << 8) | b_s;
+                        self.back_buffer[row + px] = avg;
+                        if px + 1 < self.width {
+                            self.back_buffer[row + px + 1] = avg;
+                        }
+                    }
                 }
             }
         }
         self.fill_rounded_rect(r, radius, tint);
+        if r.w > radius * 2 + 4 && r.h > 4 {
+            self.fill_rect(
+                Rect::new(r.x + radius.max(2), r.y + 1, r.w - radius.max(2) * 2, 1),
+                Color::argb(70, 255, 255, 255),
+            );
+        }
     }
 
     /// Blits a 32x32 premultiplied RGBA icon from `icons::rasterize_icon`.

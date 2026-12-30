@@ -203,14 +203,32 @@ impl ServiceManager {
 
 pub static SVCMGR: Mutex<ServiceManager> = Mutex::new(ServiceManager::new());
 
-/// Standard OS service manifests for XenithraOS.
+/// Standard OS service manifests for XenithraOS (I/O, VFS, AI, Compositor, Electron/Vite Bridge).
 pub fn register_core_services() {
     let mut mgr = SVCMGR.lock();
     mgr.register(
         ServiceManifest {
-            name: "devd",
+            name: "iod",
             depends_on: &[],
             capabilities: CapabilityFlags::HW_INPUT,
+            restart_policy: RestartPolicy::Always,
+        },
+        None,
+    );
+    mgr.register(
+        ServiceManifest {
+            name: "devd",
+            depends_on: &["iod"],
+            capabilities: CapabilityFlags::HW_INPUT,
+            restart_policy: RestartPolicy::Always,
+        },
+        None,
+    );
+    mgr.register(
+        ServiceManifest {
+            name: "netd",
+            depends_on: &["iod"],
+            capabilities: CapabilityFlags::TELEMETRY_SUB,
             restart_policy: RestartPolicy::Always,
         },
         None,
@@ -247,6 +265,15 @@ pub fn register_core_services() {
             name: "shell_srv",
             depends_on: &["compositor", "vfsd"],
             capabilities: CapabilityFlags::SURFACE_ALLOC | CapabilityFlags::THEME_ADMIN,
+            restart_policy: RestartPolicy::Always,
+        },
+        None,
+    );
+    mgr.register(
+        ServiceManifest {
+            name: "electrond",
+            depends_on: &["iod", "netd", "vfsd", "ai_policyd"],
+            capabilities: CapabilityFlags::SURFACE_ALLOC | CapabilityFlags::VFS_READ | CapabilityFlags::POLICY_HINT,
             restart_policy: RestartPolicy::Always,
         },
         None,

@@ -9,8 +9,8 @@ use crate::icons::{rasterize_icon, IconKind};
 use crate::input::{InputEvent, MouseButton, MouseEvent, MouseEventKind};
 use crate::window::{AppAction, Canvas, ManagedWindow, WindowApp, WindowId, WindowState};
 
-pub const TASKBAR_HEIGHT: i32 = 58;
-pub const TOPBAR_HEIGHT: i32 = 26;
+pub const TASKBAR_HEIGHT: i32 = 28;
+pub const TOPBAR_HEIGHT: i32 = 28;
 const RESIZE_BORDER: i32 = 6;
 const WINDOW_CORNER_RADIUS: i32 = 12;
 
@@ -68,6 +68,7 @@ pub trait ShellOverlay: Send {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerAction {
     Sleep,
+    Hibernate,
     Restart,
     Shutdown,
 }
@@ -104,37 +105,37 @@ impl WindowManager {
         let wallpaper = Self::generate_wallpaper(screen_w as usize, screen_h as usize);
         let desktop_icons = vec![
             DesktopIcon {
-                label: "Browser",
-                app_id: "browser",
-                rect: Rect::new(24, 42, 76, 76),
-                accent: Color::rgb(66, 165, 245),
+                label: "Home",
+                app_id: "explorer",
+                rect: Rect::new(86, 42, 76, 76),
+                accent: Color::rgb(250, 198, 72),
                 selected: false,
             },
             DesktopIcon {
-                label: "Explorer",
-                app_id: "explorer",
-                rect: Rect::new(24, 132, 76, 76),
-                accent: Color::rgb(250, 198, 72),
+                label: "Browser",
+                app_id: "browser",
+                rect: Rect::new(86, 132, 76, 76),
+                accent: Color::rgb(66, 165, 245),
                 selected: false,
             },
             DesktopIcon {
                 label: "AI Monitor",
                 app_id: "monitor",
-                rect: Rect::new(24, 222, 76, 76),
+                rect: Rect::new(86, 222, 76, 76),
                 accent: theme::WEB3_CYAN,
                 selected: false,
             },
             DesktopIcon {
                 label: "VulenRT",
                 app_id: "packages",
-                rect: Rect::new(24, 312, 76, 76),
+                rect: Rect::new(86, 312, 76, 76),
                 accent: theme::WEB3_VIOLET,
                 selected: false,
             },
             DesktopIcon {
                 label: "Settings",
                 app_id: "settings",
-                rect: Rect::new(24, 402, 76, 76),
+                rect: Rect::new(86, 402, 76, 76),
                 accent: Color::rgb(110, 212, 178),
                 selected: false,
             },
@@ -158,46 +159,53 @@ impl WindowManager {
         }
     }
 
-    /// Generates a Windows 11 "Bloom"-inspired procedural gradient wallpaper
-    /// using pure integer arithmetic (called once at boot).
+    /// Generates an Emerald Aurora Borealis + Dark Pine/Snow Horizon wallpaper
+    /// matching the user's reference screenshot using pure integer arithmetic.
     fn generate_wallpaper(w: usize, h: usize) -> Vec<u32> {
         let mut buf = vec![0u32; w * h];
-        let cx1 = (w as i32 * 56) / 100;
-        let cy1 = (h as i32 * 44) / 100;
-        let cx2 = (w as i32 * 40) / 100;
-        let cy2 = (h as i32 * 58) / 100;
-        let cx3 = (w as i32 * 66) / 100;
-        let cy3 = (h as i32 * 64) / 100;
+        let sky_top = Color::rgb(3, 14, 18);
+        let sky_mid = Color::rgb(5, 38, 28);
+        let aurora_bright = Color::argb(200, 24, 236, 128);
+        let aurora_teal = Color::argb(140, 18, 172, 146);
+        let snow_col = Color::rgb(22, 34, 38);
+        let tree_col = Color::rgb(4, 9, 8);
 
         for y in 0..h {
             let t_y = ((y * 255) / h.max(1)) as u8;
-            let base = Color::lerp(theme::WALLPAPER_TOP, theme::WALLPAPER_BOTTOM, t_y);
+            let base = Color::lerp(sky_top, sky_mid, t_y);
             for x in 0..w {
-                let dx1 = (x as i32 - cx1).abs();
-                let dy1 = (y as i32 - cy1).abs();
-                let dist1 = (dx1 + dy1) / 3;
+                let xi = x as i32;
+                let yi = y as i32;
+                let horizon = (h as i32 * 82) / 100;
+
+                // Subtle pine-tree silhouette along bottom 18%
+                let tree_wave = ((xi * 7) % 23) + ((xi * 3) % 11);
+                if yi > horizon - tree_wave && yi < (h as i32 * 91) / 100 {
+                    buf[y * w + x] = tree_col.0;
+                    continue;
+                }
+                if yi >= (h as i32 * 91) / 100 {
+                    buf[y * w + x] = snow_col.0;
+                    continue;
+                }
+
+                // Vertical aurora curtains & central bright emerald crown
+                let wave = ((xi * 5) / 19) % 40;
+                let band_y = (h as i32 * 52) / 100 + wave - 20;
+                let dist_band = (yi - band_y).abs();
                 let mut px = base.0;
-                if dist1 < 280 {
-                    let glow_a = ((280 - dist1) * 210) / 280;
-                    px = theme::WALLPAPER_GLOW_A.with_alpha(glow_a as u8).blend_over(px);
-                }
 
-                let dx2 = (x as i32 - cx2).abs();
-                let dy2 = (y as i32 - cy2).abs();
-                let dist2 = (dx2 + dy2) / 3;
-                if dist2 < 240 {
-                    let glow_b = ((240 - dist2) * 185) / 240;
-                    px = theme::WALLPAPER_GLOW_B.with_alpha(glow_b as u8).blend_over(px);
+                if dist_band < 160 {
+                    let a = ((160 - dist_band) * 185) / 160;
+                    px = aurora_bright.with_alpha(a as u8).blend_over(px);
                 }
-
-                let dx3 = (x as i32 - cx3).abs();
-                let dy3 = (y as i32 - cy3).abs();
-                let dist3 = (dx3 + dy3) / 3;
-                if dist3 < 200 {
-                    let glow_c = ((200 - dist3) * 150) / 200;
-                    px = theme::WALLPAPER_GLOW_C.with_alpha(glow_c as u8).blend_over(px);
+                let cx = (w as i32 * 52) / 100;
+                let cy = (h as i32 * 22) / 100;
+                let dist_crown = ((xi - cx).abs() + (yi - cy).abs()) / 2;
+                if dist_crown < 190 {
+                    let a = ((190 - dist_crown) * 150) / 190;
+                    px = aurora_teal.with_alpha(a as u8).blend_over(px);
                 }
-
                 buf[y * w + x] = px;
             }
         }
@@ -219,7 +227,7 @@ impl WindowManager {
         self.desktop_icons.push(DesktopIcon {
             label,
             app_id,
-            rect: Rect::new(24 + col * 92, 42 + row * 90, 76, 76),
+            rect: Rect::new(86 + col * 92, 42 + row * 90, 76, 76),
             accent,
             selected: false,
         });

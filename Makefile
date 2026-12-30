@@ -30,9 +30,10 @@ limine:
 
 iso: build limine
 	rm -rf $(ISO_DIR)
-	mkdir -p $(ISO_DIR)/boot/limine $(ISO_DIR)/EFI/BOOT
+	mkdir -p $(ISO_DIR)/boot/limine $(ISO_DIR)/EFI/BOOT $(ISO_DIR)/ui
 	cp $(KERNEL_BIN) $(ISO_DIR)/boot/kernel.elf
 	cp limine.conf $(ISO_DIR)/boot/limine/limine.conf
+	if [ -d "desktop-prism-ui/dist" ]; then cp -r desktop-prism-ui/dist/* $(ISO_DIR)/ui/; fi
 	cp $(LIMINE_DIR)/limine-bios.sys $(ISO_DIR)/boot/limine/
 	cp $(LIMINE_DIR)/limine-bios-cd.bin $(ISO_DIR)/boot/limine/
 	cp $(LIMINE_DIR)/limine-uefi-cd.bin $(ISO_DIR)/boot/limine/
